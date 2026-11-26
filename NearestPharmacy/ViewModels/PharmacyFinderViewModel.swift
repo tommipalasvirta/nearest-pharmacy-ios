@@ -30,7 +30,7 @@ final class PharmacyFinderViewModel {
 
     /// The route to the pharmacy the user has opened.
     enum RoutePhase: Equatable {
-        /// No pharmacy is open.
+        /// No pharmacy's detail screen is showing.
         case idle
         case loading
         case ready(Route)
@@ -89,6 +89,7 @@ final class PharmacyFinderViewModel {
         self.clock = clock
         self.now = clock()
         self.phase = Self.blockedPhase(for: location.authorization) ?? .locating
+        followAuthorization()
     }
 
     /// The ranked pharmacies, or an empty array in every phase but `loaded`.
@@ -146,7 +147,7 @@ final class PharmacyFinderViewModel {
 
     /// Shows the system permission prompt, then searches if the user allowed access.
     func requestPermission() async {
-        _ = await location.requestAuthorization()
+        await location.requestAuthorization()
         await authorizationMayHaveChanged()
     }
 
@@ -154,7 +155,7 @@ final class PharmacyFinderViewModel {
     func authorizationMayHaveChanged() async {
         updateClock()
         if let blocked = Self.blockedPhase(for: location.authorization) {
-            phase = blocked
+            block(with: blocked)
         } else if isBlockedOnPermission {
             // Only start a search when permission is what we were waiting for;
             // otherwise a search is already running or its results are on screen.
@@ -165,7 +166,7 @@ final class PharmacyFinderViewModel {
     /// Locates the user and searches again. Also the retry action for the failure states.
     func refresh() async {
         if let blocked = Self.blockedPhase(for: location.authorization) {
-            phase = blocked
+            block(with: blocked)
             return
         }
 
@@ -255,6 +256,30 @@ final class PharmacyFinderViewModel {
     func clearRoute() {
         routeDestination = nil
         routePhase = .idle
+    }
+
+    /// Shows why location cannot be used. A search still in flight must not replace that
+    /// screen with its results, so it is made stale.
+    private func block(with blocked: Phase) {
+        refreshID += 1
+        phase = blocked
+    }
+
+    /// Reacts to permission changes as the location service reports them: the answer to the
+    /// system prompt, or a switch flipped in Settings while the app is in the background.
+    private func followAuthorization() {
+        withObservationTracking {
+            _ = location.authorization
+        } onChange: { [weak self] in
+            // Runs just before the value changes, so the new one is read on the next turn.
+            Task { @MainActor in
+                guard let self else { return }
+                // Registered again first: the search below takes a while, and a change
+                // during it must not be missed.
+                self.followAuthorization()
+                await self.authorizationMayHaveChanged()
+            }
+        }
     }
 
     /// Searches in growing circles and stops at the first one with enough pharmacies.

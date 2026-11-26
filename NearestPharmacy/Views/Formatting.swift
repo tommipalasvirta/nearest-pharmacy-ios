@@ -12,15 +12,24 @@ extension RankedPharmacy {
         measuredDistance.formatted(.measurement(width: .wide, usage: .road))
     }
 
-    /// "About 4 min walk". The time is an estimate from the straight-line distance.
-    var walkingTimeText: String {
-        "About \(walkingDuration.formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))) walk"
+    /// "About 4 min walk", estimated from the straight-line distance. `nil` beyond walking
+    /// distance, where the route is planned by car and a walking time would mislead.
+    var walkingTimeText: String? {
+        guard isWithinWalkingDistance else { return nil }
+        return "About \(walkingDuration.formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))) walk"
     }
 
     /// One sentence that stands in for a whole row, so VoiceOver reads rank, name and distance together.
     var accessibilityDescription: String {
-        let walk = walkingDuration.formatted(.units(allowed: [.hours, .minutes], width: .wide))
-        return "Number \(rank), \(pharmacy.name), \(spokenDistanceText) away, about \(walk) on foot"
+        var parts = ["Number \(rank)", pharmacy.name, "\(spokenDistanceText) away"]
+        if isWithinWalkingDistance {
+            parts.append("about \(walkingDuration.formatted(.units(allowed: [.hours, .minutes], width: .wide))) on foot")
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    private var isWithinWalkingDistance: Bool {
+        Route.mode(forStraightLineDistance: distance) == .walking
     }
 
     /// The row's description with the open state added when it is known.
@@ -51,16 +60,16 @@ extension OpenStatus {
         case .open(until: nil):
             HoursSummary(isOpen: true, text: "Open 24 hours")
         case .open(until: let closes?):
-            HoursSummary(isOpen: true, text: "Open until \(Self.dayAndTime(closes, from: now, in: timeZone))")
+            HoursSummary(isOpen: true, text: "Open until \(Self.dayAndTime(closes, from: now, in: timeZone, midnight: "midnight"))")
         case .closed(opens: nil):
             HoursSummary(isOpen: false, text: "Closed")
         case .closed(opens: let opens?):
-            HoursSummary(isOpen: false, text: "Closed, opens \(Self.dayAndTime(opens, from: now, in: timeZone))")
+            HoursSummary(isOpen: false, text: "Closed, opens \(Self.dayAndTime(opens, from: now, in: timeZone, midnight: "at midnight"))")
         }
     }
 
     /// "21:00" today, "tomorrow 08:00", "Mon 08:00" further ahead; in the pharmacy's time zone.
-    private static func dayAndTime(_ date: Date, from now: Date, in timeZone: TimeZone) -> String {
+    private static func dayAndTime(_ date: Date, from now: Date, in timeZone: TimeZone, midnight: String) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let day = calendar.startOfDay(for: date)
@@ -69,7 +78,7 @@ extension OpenStatus {
 
         switch daysAhead {
         case ...0: return time
-        case 1 where date == day: return "midnight"
+        case 1 where date == day: return midnight
         case 1: return "tomorrow \(time)"
         default: return "\(date.formatted(Date.FormatStyle(timeZone: timeZone).weekday(.abbreviated))) \(time)"
         }

@@ -1,8 +1,12 @@
 import CoreLocation
+import Observation
+import Testing
 @testable import NearestPharmacy
 
 /// Stands in for Core Location. Tests set the permission and the fix it should report.
+/// Observable like the real service, so the view model notices when a test changes the permission.
 @MainActor
+@Observable
 final class MockLocationProvider: LocationProviding {
     var authorization: LocationAuthorization = .authorized
     /// What the user "answers" when the permission prompt is shown.
@@ -14,11 +18,10 @@ final class MockLocationProvider: LocationProviding {
     private(set) var promptCount = 0
     private(set) var locationRequestCount = 0
 
-    func requestAuthorization() async -> LocationAuthorization {
-        guard authorization == .notDetermined else { return authorization }
+    func requestAuthorization() async {
+        guard authorization == .notDetermined else { return }
         promptCount += 1
         authorization = authorizationAfterPrompt
-        return authorization
     }
 
     func currentLocation() async throws -> CLLocation {
@@ -34,11 +37,16 @@ final class MockLocationProvider: LocationProviding {
 @MainActor
 final class MockPharmacySearch: PharmacySearching {
     var handler: (CLLocationDistance) throws -> [Pharmacy] = { _ in [] }
+    /// If set, a search that starts now is held at the gate before it answers.
+    var gate: Gate?
     private(set) var requestedRadii: [CLLocationDistance] = []
 
     func pharmacies(near location: CLLocation, radius: CLLocationDistance) async throws -> [Pharmacy] {
         requestedRadii.append(radius)
-        return try handler(radius)
+        // Decided when the search starts, so a held search still gives its own answer.
+        let answer = Result { try handler(radius) }
+        await gate?.wait()
+        return try answer.get()
     }
 }
 
@@ -46,11 +54,16 @@ final class MockPharmacySearch: PharmacySearching {
 @MainActor
 final class MockRouteProvider: RouteProviding {
     var result: Result<Route, any Error> = .success(Fixture.route)
+    /// If set, a request that starts now is held at the gate before it answers.
+    var gate: Gate?
     private(set) var requestedDestinations: [Pharmacy.ID] = []
 
     func route(from origin: CLLocation, to destination: Pharmacy) async throws -> Route {
         requestedDestinations.append(destination.id)
-        return try result.get()
+        // Decided when the request starts, so a held request still gives its own answer.
+        let answer = result
+        await gate?.wait()
+        return try answer.get()
     }
 }
 
@@ -73,6 +86,40 @@ final class MockOpeningHours: OpeningHoursProviding {
         whenRequested()
         return try result.get()
     }
+}
+
+/// Holds a mock's answer back until the test opens it, so a test can act while a request
+/// is in flight. Once open it stays open.
+@MainActor
+final class Gate {
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var isOpen = false
+
+    /// Whether a request has arrived and is being held.
+    var isWaiting: Bool { !waiters.isEmpty }
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        let held = waiters
+        waiters = []
+        held.forEach { $0.resume() }
+    }
+}
+
+/// Gives other work its turn on the main actor until `condition` holds. Bounded, so a test
+/// waiting for something that never happens fails here instead of hanging.
+@MainActor
+func waitUntil(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async {
+    for _ in 0..<100_000 {
+        if condition() { return }
+        await Task.yield()
+    }
+    Issue.record("Waited for something that did not happen", sourceLocation: sourceLocation)
 }
 
 struct TestError: Error {}
@@ -118,9 +165,15 @@ enum Fixture {
 
     /// Wednesday 25 November 2026 at `hour` o'clock in Helsinki.
     static func wednesday(at hour: Int) -> Date {
+        november(25, at: hour)
+    }
+
+    /// A time in November 2026, in Helsinki unless a test says otherwise. The 23rd is a
+    /// Monday and the 29th a Sunday.
+    static func november(_ day: Int, at hour: Int, minute: Int = 0, in timeZone: String = timeZone) -> Date {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: timeZone)!
-        return calendar.date(from: DateComponents(year: 2026, month: 11, day: 25, hour: hour))!
+        return calendar.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour, minute: minute))!
     }
 
     /// `count` pharmacies, 100 m apart, starting 100 m north of `origin`.

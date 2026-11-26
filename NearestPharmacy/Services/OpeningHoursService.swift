@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 
 /// A pharmacy's opening hours as OpenStreetMap records them.
-struct OpeningHoursRecord: Equatable, Sendable, Decodable {
+struct OpeningHoursRecord: Equatable, Sendable {
     let name: String
     let latitude: CLLocationDegrees
     let longitude: CLLocationDegrees
@@ -81,13 +81,17 @@ enum Overpass {
 
     /// Every pharmacy with opening hours around `center`.
     ///
-    /// The centre is rounded to three decimals, about 100 m, so the exact position is not sent;
-    /// the radius grows by the same margin to still cover the area. `nwr` includes pharmacies
-    /// mapped as building outlines, and `out center` gives those a single coordinate.
+    /// The centre is rounded to three decimals, about 100 m, so the exact position is not sent.
+    /// The radius grows by `margin` to make up for that and to reach a record that lies
+    /// beyond the furthest pharmacy but still close enough to be matched to it. `nwr` includes
+    /// pharmacies mapped as building outlines, and `out center` gives those one coordinate.
     static func query(near center: CLLocationCoordinate2D, radius: CLLocationDistance) -> String {
-        let around = String(format: "around:%.0f,%.3f,%.3f", radius + 150, center.latitude, center.longitude)
+        let around = String(format: "around:%.0f,%.3f,%.3f", radius + margin, center.latitude, center.longitude)
         return "[out:json][timeout:20];nwr[\"amenity\"=\"pharmacy\"][\"opening_hours\"](\(around));out center tags;"
     }
+
+    /// Up to about 70 m of rounding, plus the 100 m within which a record is matched.
+    static let margin: CLLocationDistance = 200
 
     static func records(from data: Data) throws -> [OpeningHoursRecord] {
         try response(from: data).elements.compactMap(\.record)
@@ -113,7 +117,11 @@ enum Overpass {
     struct Response: Decodable {
         struct Metadata: Decodable {
             /// When the data was current, for example "2026-11-26T18:11:07Z".
-            let timestamp_osm_base: String?
+            let dataTimestamp: String?
+
+            private enum CodingKeys: String, CodingKey {
+                case dataTimestamp = "timestamp_osm_base"
+            }
         }
 
         let osm3s: Metadata?
@@ -184,7 +192,7 @@ extension OpeningHoursSnapshot {
     init(overpassAnswer data: Data, center: CLLocationCoordinate2D, radius: CLLocationDistance) throws {
         let response = try Overpass.response(from: data)
         self.init(
-            fetched: String(response.osm3s?.timestamp_osm_base?.prefix(10) ?? ""),
+            fetched: String(response.osm3s?.dataTimestamp?.prefix(10) ?? ""),
             center: center,
             radius: radius,
             places: response.elements.compactMap(\.record)

@@ -92,6 +92,20 @@ struct OpeningHoursParsingTests {
         #expect(withComma == OpeningHours(osm: "Mo-Fr 10:00-18:00; Sa 10:00-15:00"))
     }
 
+    /// Rules joined by a comma add to a day instead of replacing it: Wednesday here is open
+    /// both in the morning and in the afternoon. The parser does not model that, and reading
+    /// the comma as a semicolon would drop the morning.
+    @Test(arguments: ["Mo-Fr 09:00-12:00, We 14:00-18:00", "08:00-20:00, Sa 10:00-16:00"])
+    func doesNotGuessWhenRulesJoinedByACommaNameTheSameDay(value: String) {
+        #expect(OpeningHours(osm: value) == nil)
+    }
+
+    @Test func letsRulesSeparatedByASemicolonNameTheSameDay() throws {
+        let hours = try #require(OpeningHours(osm: "Mo-Fr 09:00-12:00; We 14:00-18:00"))
+
+        #expect(hours.intervals(on: .wednesday) == [Interval(open: 14 * 60, close: 18 * 60)])
+    }
+
     // Public and school holidays need a holiday calendar, so they are left out.
 
     @Test(arguments: ["PH,Su 10:00-19:00", "Su,PH 10:00-19:00", "Su,SH 10:00-19:00"])
@@ -188,6 +202,30 @@ struct OpeningHoursStatusTests {
         let hours = try #require(OpeningHours(osm: "Mo-Su off"))
 
         #expect(status(hours, at: november(26, 12)) == .closed(opens: nil))
+    }
+
+    // In Helsinki the clocks go forward on Sunday 29 March 2026: 03:00 becomes 04:00, so
+    // that day is 23 hours long. Opening hours are wall-clock times and must not shift.
+
+    private func march(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = helsinki
+        return calendar.date(from: DateComponents(year: 2026, month: 3, day: day, hour: hour, minute: minute))!
+    }
+
+    @Test func keepsWallClockTimesOnTheDayTheClocksChange() throws {
+        let everyDay = try #require(OpeningHours(osm: "Mo-Su 08:00-20:00"))
+
+        #expect(status(everyDay, at: march(29, 12)) == .open(until: march(29, 20)))
+        // From half past two that night, 08:00 is four and a half hours away, not five and a half.
+        #expect(status(everyDay, at: march(29, 2, 30)) == .closed(opens: march(29, 8)))
+        #expect(march(29, 8).timeIntervalSince(march(29, 2, 30)) == 4.5 * 3_600)
+    }
+
+    @Test func findsTheNextOpeningAcrossTheNightTheClocksChange() throws {
+        let everyDay = try #require(OpeningHours(osm: "Mo-Su 08:00-20:00"))
+
+        #expect(status(everyDay, at: march(28, 21)) == .closed(opens: march(29, 8)))
     }
 
     @Test func evaluatesHoursInThePlacesTimeZone() {

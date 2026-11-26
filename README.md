@@ -15,7 +15,8 @@ The web version is in [nearest-pharmacy-web](https://github.com/tommipalasvirta/
 ## Run it
 
 The app targets iOS 17 and has no packages, accounts or API keys. It was built with Xcode
-26.3 and tested on the iOS 26.3 and iOS 18.6 simulators. The project format and Swift 6
+26.3 and tested on the iOS 26.3 simulator; an earlier build, before directions and opening
+hours were added, also ran on iOS 18.6. The project format and Swift 6
 language mode need Xcode 16 at minimum; Xcode versions older than 26.3 are untested.
 
 ```sh
@@ -112,7 +113,8 @@ Maps for directions.
 One MapKit request was not enough, so the app runs two and merges them:
 
 - `MKLocalPointsOfInterestRequest` filtered to the pharmacy category returns the places
-  closest to you, but only reaches 2 km.
+  closest to you, but only reaches 2 km. Wider searches still run it at that reach, so the
+  nearest pharmacies stay in the result.
 - `MKLocalSearch` with a text query reaches much further, but returned no more than 25
   places, in relevance order. Around Times Square it left out a pharmacy 72 m away that the
   category request found.
@@ -178,11 +180,13 @@ Open Database License.
   The refresh button searches again from where you are now.
 - **Ranked by straight-line distance.** Ranking by walking route would need a directions
   request per pharmacy. The list's walking time is an estimate at 4.8 km/h and reads as
-  "about"; the real route is planned only for the pharmacy you open.
+  "about"; the real route is planned only for the pharmacy you open. Beyond 3 km, where the
+  route is by car, no walking time is shown.
 - **A route preview, not navigation.** The app shows the route and its steps but does not
   follow you along it. Apple Maps and Google Maps are one tap away for that.
-- **Swift 6 language mode.** Strict concurrency checking is on; the services and the view
-  model are main-actor types and the model values are `Sendable`.
+- **Swift 6 language mode.** Strict concurrency checking is on. The view model and the
+  location service are main-actor types, the other services are `Sendable` structs, and the
+  model values are `Sendable`.
 - **A minimal Info.plist.** The location usage description is the build setting
   `INFOPLIST_KEY_NSLocationWhenInUseUsageDescription`, and Xcode generates the plist. The
   `Info.plist` file only adds `LSApplicationQueriesSchemes`, which lets the app ask whether
@@ -198,10 +202,13 @@ Open Database License.
   that can be matched to an Apple Maps result, show them; **Open now** leaves the others
   out and says how many. Public holidays are not taken into account, and the hours can
   differ from the ones in Apple's place card.
-- The live opening hours lookup could not be reached while this was built, so in the
-  Simulator only the saved Helsinki copy was exercised. The saved copy is a raw Overpass
-  answer read by the same decoder, and the request itself is the untested part.
-- The saved copy goes out of date. It is a snapshot from 26 November 2026.
+- The two Overpass servers the app asks did not answer its query while this was built
+  (the saved copy was downloaded from another public Overpass instance). So in the
+  Simulator only the saved Helsinki copy was exercised. It is read by the same decoder as
+  a live answer; the request itself is the untested part.
+- The saved copy is a snapshot and goes out of date. Its date is shown under the list.
+- With **Precise Location** switched off, iOS gives a position that can be kilometres out,
+  and the app still presents distances and "closest" as if it were exact.
 - On iOS 17 Apple's place card is not available, so its button is hidden there.
 - The call link does nothing in the Simulator, which has no Phone app.
 - Google Maps cannot be installed in the Simulator, so there **Open in Google Maps** opens
@@ -221,15 +228,17 @@ Open Database License.
 NearestPharmacy/
   NearestPharmacyApp.swift        App entry point
   Models/Pharmacy.swift           Pharmacy, RankedPharmacy and the ranking
+  Models/PharmacyLinks.swift      Google Maps and phone links for a pharmacy
   Models/Route.swift              A planned route: path, steps, time and length
   Models/OpeningHours.swift       Parser for OpenStreetMap opening hours, and open status
   Services/LocationService.swift  CLLocationManager as an observable async service
   Services/PharmacySearch.swift   The search protocol and the MapKit implementation
   Services/RouteProvider.swift    The route protocol and the MKDirections implementation
-  Services/OpeningHoursService.swift  Opening hours from OpenStreetMap, with the snapshot fallback
+  Services/OpeningHoursService.swift  Opening hours from OpenStreetMap, live and saved
   Resources/HelsinkiPharmacies.overpass.json  Raw saved OpenStreetMap answer for the Helsinki area
   ViewModels/                     PharmacyFinderViewModel: the state machine
   Views/                          Map, sheet, list, detail and permission screens
+  Previews/PreviewSupport.swift   Stand-in services for previews and `-demoState` (debug only)
 NearestPharmacyTests/             Swift Testing tests with mock services
 Helsinki.gpx                      Simulated location for the scheme
 Info.plist                        The one key that build settings cannot express

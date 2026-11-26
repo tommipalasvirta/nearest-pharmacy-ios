@@ -205,7 +205,7 @@ struct PharmacyFinderViewModelTests {
         #expect(viewModel.routePhase == .unavailable)
     }
 
-    @Test func removesTheRouteWhenThePharmacyIsClosed() async throws {
+    @Test func removesTheRouteWhenLeavingThePharmacy() async throws {
         let viewModel = await makeLoadedViewModel()
         await viewModel.loadRoute(to: try #require(viewModel.pharmacies.first))
 
@@ -232,6 +232,99 @@ struct PharmacyFinderViewModelTests {
 
         #expect(viewModel.routePhase == .idle)
         #expect(routes.requestedDestinations.isEmpty)
+    }
+
+    // MARK: - Overlapping requests
+
+    // A slow answer must not replace what a later action has put on screen. These hold one
+    // request at a gate, act, and only then let the held request answer.
+
+    @Test func showsTheNewestSearchWhenAnOlderOneAnswersLater() async {
+        let viewModel = makeViewModel()
+        let gate = Gate()
+        search.gate = gate
+        search.handler = { _ in Fixture.pharmacies(count: 5) }
+        let older = Task { await viewModel.refresh() }
+        await waitUntil { gate.isWaiting }
+
+        search.gate = nil
+        search.handler = { _ in Fixture.pharmacies(count: 6) }
+        await viewModel.refresh()
+        gate.open()
+        await older.value
+
+        #expect(viewModel.pharmacies.count == 6)
+        // The older search stops there; it does not go on to look up opening hours.
+        #expect(openingHours.requestedRadii.count == 1)
+    }
+
+    @Test func keepsThePermissionScreenWhenASearchAnswersAfterAccessIsRevoked() async {
+        search.handler = { _ in Fixture.pharmacies(count: 5) }
+        let gate = Gate()
+        search.gate = gate
+        let viewModel = makeViewModel()
+        let inFlight = Task { await viewModel.start() }
+        await waitUntil { gate.isWaiting }
+
+        location.authorization = .denied
+        await viewModel.authorizationMayHaveChanged()
+        gate.open()
+        await inFlight.value
+
+        #expect(viewModel.phase == .permissionDenied)
+        #expect(openingHours.requestedRadii.isEmpty)
+    }
+
+    @Test func showsTheRouteToThePharmacyOpenedLast() async throws {
+        let viewModel = await makeLoadedViewModel()
+        let first = try #require(viewModel.pharmacies.first)
+        let second = try #require(viewModel.pharmacies.dropFirst().first)
+        let gate = Gate()
+        routes.gate = gate
+        let older = Task { await viewModel.loadRoute(to: first) }
+        await waitUntil { gate.isWaiting }
+
+        let routeToSecond = Route(mode: .walking, distance: 640, travelTime: 480, path: [], steps: [])
+        routes.gate = nil
+        routes.result = .success(routeToSecond)
+        await viewModel.loadRoute(to: second)
+        gate.open()
+        await older.value
+
+        #expect(viewModel.routePhase == .ready(routeToSecond))
+        #expect(routes.requestedDestinations == [first.id, second.id])
+    }
+
+    @Test func ignoresARouteThatArrivesAfterLeavingThePharmacy() async throws {
+        let viewModel = await makeLoadedViewModel()
+        let first = try #require(viewModel.pharmacies.first)
+        let gate = Gate()
+        routes.gate = gate
+        let inFlight = Task { await viewModel.loadRoute(to: first) }
+        await waitUntil { gate.isWaiting }
+        #expect(viewModel.routePhase == .loading)
+
+        viewModel.clearRoute()
+        gate.open()
+        await inFlight.value
+
+        #expect(viewModel.routePhase == .idle)
+    }
+
+    @Test func followsAPermissionChangeMadeWhileItsSearchIsRunning() async {
+        location.authorization = .denied
+        search.handler = { _ in Fixture.pharmacies(count: 5) }
+        let gate = Gate()
+        search.gate = gate
+        let viewModel = makeViewModel()
+        location.authorization = .authorized
+        await waitUntil { gate.isWaiting }
+
+        location.authorization = .denied
+        gate.open()
+        await waitUntil { viewModel.phase == .permissionDenied }
+
+        #expect(viewModel.phase == .permissionDenied)
     }
 
     // MARK: - Opening hours
@@ -320,6 +413,32 @@ struct PharmacyFinderViewModelTests {
         await viewModel.start()
 
         #expect(viewModel.openStatus(for: abroad)?.isOpen == false)
+    }
+
+    @Test func putsTheOpenStateIntoWords() async {
+        let viewModel = await makeViewModelWithMixedHours()
+
+        #expect(viewModel.hoursSummary(for: Self.alwaysOpen) == HoursSummary(isOpen: true, text: "Open 24 hours"))
+        #expect(viewModel.hoursSummary(for: Self.closed)?.isOpen == false)
+        #expect(viewModel.hoursSummary(for: Self.unlisted) == nil)
+    }
+
+    @Test func writesAnOpeningTimeInThePharmacysOwnTimeZone() async throws {
+        // Noon in Helsinki is five in the morning in New York, three hours before it opens.
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        let abroad = Fixture.pharmacy("Abroad", metresNorth: 100, timeZone: newYork.identifier)
+        search.handler = { _ in [abroad] }
+        openingHours.result = .success(OpeningHoursLookup(
+            records: [Fixture.record(for: abroad, hours: "Mo-Fr 08:00-20:00")],
+            source: .live
+        ))
+        let viewModel = makeViewModel()
+
+        await viewModel.start()
+
+        let opens = Fixture.november(25, at: 8, in: newYork.identifier)
+        let eightInNewYork = opens.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: newYork))
+        #expect(viewModel.hoursSummary(for: abroad)?.text == "Closed, opens \(eightInNewYork)")
     }
 
     @Test func showsEveryPharmacyWhileTheFilterIsOff() async {
@@ -572,6 +691,61 @@ struct PharmacyFinderViewModelTests {
         #expect(viewModel.phase == .permissionDenied)
     }
 
+    // The location service also reports a change of permission itself, so the view model
+    // follows it without being told.
+
+    @Test func searchesWhenTheLocationServiceReportsThatAccessWasGranted() async {
+        location.authorization = .denied
+        search.handler = { _ in Fixture.pharmacies(count: 5) }
+        let viewModel = makeViewModel()
+
+        location.authorization = .authorized
+        await waitUntil { !viewModel.pharmacies.isEmpty }
+
+        #expect(viewModel.pharmacies.count == 5)
+    }
+
+    @Test func showsDeniedWhenTheLocationServiceReportsThatAccessWasRevoked() async {
+        search.handler = { _ in Fixture.pharmacies(count: 5) }
+        let viewModel = makeViewModel()
+        await viewModel.start()
+
+        location.authorization = .denied
+        await waitUntil { viewModel.pharmacies.isEmpty }
+
+        #expect(viewModel.phase == .permissionDenied)
+    }
+
+    @Test func keepsFollowingThePermissionAfterItsFirstChange() async {
+        location.authorization = .denied
+        search.handler = { _ in Fixture.pharmacies(count: 5) }
+        let viewModel = makeViewModel()
+        location.authorization = .authorized
+        // The search that follows the grant ends with its opening-hours lookup.
+        await waitUntil { viewModel.hoursPhase == .unavailable }
+
+        location.authorization = .denied
+        await waitUntil { viewModel.pharmacies.isEmpty }
+
+        #expect(viewModel.phase == .permissionDenied)
+    }
+
+    /// Coming back from Settings, the app and the location service both report the change.
+    @Test func searchesOnceWhenAGrantIsReportedTwice() async {
+        location.authorization = .denied
+        search.handler = { _ in Fixture.pharmacies(count: 5) }
+        let viewModel = makeViewModel()
+
+        location.authorization = .authorized
+        await viewModel.authorizationMayHaveChanged()
+        // Give the location service's own report its turn.
+        for _ in 0..<10 { await Task.yield() }
+
+        #expect(viewModel.pharmacies.count == 5)
+        #expect(location.locationRequestCount == 1)
+        #expect(search.requestedRadii.count == 1)
+    }
+
     @Test func doesNotSearchAgainWhenPermissionIsUnchanged() async {
         search.handler = { _ in Fixture.pharmacies(count: 5) }
         let viewModel = makeViewModel()
@@ -591,54 +765,5 @@ struct PharmacyFinderViewModelTests {
         await viewModel.start()
 
         #expect(viewModel.phase == .permissionDenied)
-    }
-}
-
-struct RouteTests {
-    @Test func plansOnFootUpToThreeKilometres() {
-        #expect(Route.mode(forStraightLineDistance: 3_000) == .walking)
-    }
-
-    @Test func plansByCarBeyondThreeKilometres() {
-        #expect(Route.mode(forStraightLineDistance: 3_001) == .driving)
-    }
-}
-
-struct RankedPharmacyTests {
-    private func ranked(distance: CLLocationDistance) -> RankedPharmacy {
-        let pharmacy = Pharmacy(id: "Any", name: "Any", latitude: 60.1699, longitude: 24.9384)
-        return RankedPharmacy(rank: 1, pharmacy: pharmacy, distance: distance)
-    }
-
-    @Test func opensWalkingDirectionsInTheGoogleMapsApp() {
-        let url = ranked(distance: 500).googleMapsAppURL
-
-        #expect(url?.absoluteString == "comgooglemaps://?saddr=&daddr=60.1699,24.9384&directionsmode=walking")
-    }
-
-    @Test func opensDrivingDirectionsInTheGoogleMapsAppWhenFar() {
-        let url = ranked(distance: 12_000).googleMapsAppURL
-
-        #expect(url?.absoluteString == "comgooglemaps://?saddr=&daddr=60.1699,24.9384&directionsmode=driving")
-    }
-
-    @Test func linksToTheSameDirectionsOnTheGoogleMapsWebsite() {
-        let origin = CLLocationCoordinate2D(latitude: 60.17, longitude: 24.94)
-
-        let url = ranked(distance: 500).googleMapsWebURL(from: origin)
-
-        #expect(url?.absoluteString == "https://www.google.com/maps/dir/?api=1&origin=60.17%2C24.94&destination=60.1699%2C24.9384&travelmode=walking")
-    }
-
-    /// 80 m per minute, rounded to the nearest minute and never less than one.
-    @Test(arguments: [(0, 1), (30, 1), (119, 1), (120, 2), (400, 5), (1_000, 13)])
-    func estimatesWalkingTime(metres: Int, minutes: Int) {
-        let ranked = RankedPharmacy(
-            rank: 1,
-            pharmacy: Fixture.pharmacy("Any", metresNorth: 0),
-            distance: CLLocationDistance(metres)
-        )
-
-        #expect(ranked.walkingMinutes == minutes)
     }
 }

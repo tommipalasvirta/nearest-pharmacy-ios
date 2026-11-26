@@ -27,9 +27,14 @@ struct OpeningHours: Equatable, Sendable {
         for part in osm.split(separator: ";") {
             guard let rules = Self.rules(in: part) else { return nil }
 
-            // A later rule replaces earlier ones for the weekdays it names.
+            // A later rule replaces earlier ones for the weekdays it names. Rules joined by a
+            // comma add to a day instead (`Mo-Fr 09:00-12:00, We 14:00-18:00`), which this
+            // parser does not model, so such a value counts as unknown.
+            var namedInThisPart = Set<Weekday>()
             for rule in rules {
                 guard let weekdays = rule.targetWeekdays else { continue }
+                guard namedInThisPart.isDisjoint(with: weekdays) else { return nil }
+                namedInThisPart.formUnion(weekdays)
                 for weekday in weekdays {
                     week[weekday.rawValue - 1] = rule.intervals.sorted { $0.open < $1.open }
                 }

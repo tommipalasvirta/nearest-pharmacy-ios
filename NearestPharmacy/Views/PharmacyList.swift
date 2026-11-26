@@ -103,9 +103,11 @@ struct NearestPharmacyCard: View {
                     .font(.title.bold())
                     .monospacedDigit()
                     .foregroundStyle(Color.accentColor)
-                Label(item.walkingTimeText, systemImage: "figure.walk")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                if let walkingTime = item.walkingTimeText {
+                    Label(walkingTime, systemImage: "figure.walk")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .padding(.vertical, 4)

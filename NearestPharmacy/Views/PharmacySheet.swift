@@ -64,7 +64,7 @@ struct PharmacySheet: View {
             Problem(
                 title: "Couldn't find your location",
                 symbol: "location.slash",
-                message: "Check that Location Services are on, then try again. In the Simulator, choose a location under Features > Location.",
+                message: Self.locationHelp,
                 actionTitle: "Try again",
                 action: retry
             )
@@ -81,6 +81,13 @@ struct PharmacySheet: View {
             EmptyView()
         }
     }
+
+    // A simulator has no position until one is chosen, which is the usual cause there.
+    #if targetEnvironment(simulator)
+    private static let locationHelp: LocalizedStringKey = "Check that Location Services are on, then try again. In the Simulator, choose a location under Features > Location."
+    #else
+    private static let locationHelp: LocalizedStringKey = "Check that Location Services are on, then try again."
+    #endif
 
     private func retry() {
         Task { await viewModel.refresh() }

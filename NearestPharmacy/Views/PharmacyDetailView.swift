@@ -83,9 +83,12 @@ struct PharmacyDetailView: View {
         if case .ready(let route) = viewModel.routePhase {
             Label(route.summaryText, systemImage: route.symbolName)
                 .accessibilityLabel(route.spokenSummaryText)
+        } else if let walkingTime = item.walkingTimeText {
+            Label("\(item.distanceText) away · \(walkingTime)", systemImage: "figure.walk")
+                .accessibilityLabel("\(item.spokenDistanceText) away, \(walkingTime)")
         } else {
-            Label("\(item.distanceText) away · \(item.walkingTimeText)", systemImage: "figure.walk")
-                .accessibilityLabel("\(item.spokenDistanceText) away, \(item.walkingTimeText)")
+            Label("\(item.distanceText) away", systemImage: "car.fill")
+                .accessibilityLabel("\(item.spokenDistanceText) away")
         }
     }
 
@@ -139,9 +142,10 @@ struct PharmacyDetailView: View {
 }
 
 /// Presents Apple's place card for the pharmacy: the same panel the Maps app shows, with
-/// opening hours, photos and ratings where Apple has them.
+/// Apple's own opening hours for the week, photos and ratings where it has them.
 ///
-/// MapKit does not give apps the opening hours as data, so this is the way to show them.
+/// MapKit shows those hours but does not hand them to the app, which is why the open
+/// state elsewhere on this screen comes from OpenStreetMap.
 @available(iOS 18.0, *)
 private struct PlaceCardButton: View {
     let placeID: String
@@ -218,39 +222,6 @@ extension RankedPharmacy {
             ? MKLaunchOptionsDirectionsModeWalking
             : MKLaunchOptionsDirectionsModeDriving
         destination.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: mode])
-    }
-}
-
-extension RankedPharmacy {
-    /// Directions in the Google Maps app, through its own URL scheme. An empty `saddr`
-    /// starts from the user's current location. The scheme is declared in Info.plist so
-    /// that the app can ask whether Google Maps is installed.
-    var googleMapsAppURL: URL? {
-        URL(string: "comgooglemaps://?saddr=&daddr=\(pharmacy.latitude),\(pharmacy.longitude)&directionsmode=\(googleMapsTravelMode)")
-    }
-
-    /// The same directions on the Google Maps website, in Google's cross-platform Maps URLs
-    /// format (commas encoded, as its documentation asks).
-    ///
-    /// The origin is passed explicitly: without it the website guesses the start from the
-    /// network address, which can be far from where the phone actually is.
-    func googleMapsWebURL(from origin: CLLocationCoordinate2D?) -> URL? {
-        let start = origin.map { "&origin=\($0.latitude)%2C\($0.longitude)" } ?? ""
-        return URL(string: "https://www.google.com/maps/dir/?api=1\(start)&destination=\(pharmacy.latitude)%2C\(pharmacy.longitude)&travelmode=\(googleMapsTravelMode)")
-    }
-
-    /// The same mode as the in-app route.
-    private var googleMapsTravelMode: String {
-        Route.mode(forStraightLineDistance: distance) == .walking ? "walking" : "driving"
-    }
-}
-
-extension Pharmacy {
-    /// A `tel:` link, keeping only the characters a dialler understands.
-    var phoneURL: URL? {
-        guard let phoneNumber else { return nil }
-        let dialable = phoneNumber.filter { $0.isASCII && ($0.isNumber || $0 == "+") }
-        return dialable.isEmpty ? nil : URL(string: "tel:\(dialable)")
     }
 }
 

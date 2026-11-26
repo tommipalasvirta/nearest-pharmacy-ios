@@ -59,12 +59,33 @@ struct OpeningHoursSnapshotTests {
         #expect(!snapshot.covers(tampere))
     }
 
-    /// The bundled file is a raw Overpass answer; its pharmacies without hours are left out.
-    @Test func theBundledSnapshotIsReadFromTheRawOverpassAnswer() throws {
+    /// The bundled file is replaced when the data is refreshed, so this checks what must
+    /// hold for any copy of it rather than the numbers of the current one.
+    @Test func theBundledSnapshotHasPharmaciesAndTheDayItWasSaved() throws {
         let snapshot = try #require(OpeningHoursSnapshot.helsinki)
 
-        #expect(snapshot.places.count == 89)
+        #expect(!snapshot.places.isEmpty)
+        #expect(snapshot.fetched.wholeMatch(of: #/\d{4}-\d{2}-\d{2}/#) != nil)
+    }
+
+    /// A saved Overpass answer lists every pharmacy; those without hours are left out.
+    @Test func readsASnapshotFromARawOverpassAnswer() throws {
+        let json = """
+        {
+          "osm3s": { "timestamp_osm_base": "2026-11-26T18:11:07Z" },
+          "elements": [
+            { "type": "node", "id": 1, "lat": 60.25, "lon": 24.75,
+              "tags": { "amenity": "pharmacy", "name": "With hours", "opening_hours": "24/7" } },
+            { "type": "node", "id": 2, "lat": 60.5, "lon": 24.5,
+              "tags": { "amenity": "pharmacy", "name": "Without hours" } }
+          ]
+        }
+        """
+
+        let snapshot = try OpeningHoursSnapshot(overpassAnswer: Data(json.utf8), center: Fixture.origin.coordinate, radius: 1_000)
+
         #expect(snapshot.fetched == "2026-11-26")
+        #expect(snapshot.places == [OpeningHoursRecord(name: "With hours", latitude: 60.25, longitude: 24.75, hours: "24/7")])
     }
 
     @Test func everyBundledOpeningHoursValueCanBeRead() throws {
@@ -93,9 +114,10 @@ struct OverpassTests {
         #expect(query.hasPrefix("[out:json]"))
     }
 
-    /// Three decimals is about 100 m, and the radius grows to still cover the area.
+    /// Three decimals is about 100 m. The radius grows by 200 m to still cover the area and
+    /// to reach a record that lies just beyond the furthest pharmacy.
     @Test func sendsARoundedPositionWithAWiderRadius() {
-        #expect(query.contains("(around:1150,60.170,24.938)"))
+        #expect(query.contains("(around:1200,60.170,24.938)"))
         #expect(!query.contains("60.1699"))
     }
 
@@ -162,7 +184,6 @@ struct OpeningHoursMatchingTests {
         #expect([record].matched(to: [pharmacy]) == [pharmacy.id: record])
     }
 
-    /// Both are called "Apteekki", which says nothing about which pharmacy it is.
     /// Finnish names change their ending: "Hietalahti" and "Hietalahden" are the same place.
     @Test func matchesNamesThatDifferOnlyInTheirEnding() {
         let hietalahti = Fixture.pharmacy("Hietalahti Pharmacy", metresNorth: 0)
@@ -177,6 +198,7 @@ struct OpeningHoursMatchingTests {
         #expect([record].matched(to: [pharmacy]).isEmpty)
     }
 
+    /// Both are called "Apteekki", which says nothing about which pharmacy it is.
     @Test func doesNotMatchOnTheWordForPharmacyAlone() {
         let record = makeRecord("Kampin Apteekki", metresNorth: 60)
 

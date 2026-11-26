@@ -14,8 +14,9 @@ enum LocationAuthorization: Sendable {
 protocol LocationProviding: AnyObject {
     var authorization: LocationAuthorization { get }
 
-    /// Shows the system prompt if the user has not been asked yet, and returns the outcome.
-    func requestAuthorization() async -> LocationAuthorization
+    /// Shows the system prompt if the user has not been asked yet, and returns once they
+    /// have answered. The answer is then in `authorization`.
+    func requestAuthorization() async
 
     /// A single, fresh position fix.
     func currentLocation() async throws -> CLLocation
@@ -28,11 +29,12 @@ protocol LocationProviding: AnyObject {
 @MainActor
 @Observable
 final class LocationService: NSObject, LocationProviding {
-    /// A stored property kept in sync by the delegate, so that Observation can track it.
+    /// Stored and kept in sync by the delegate, so the view model can observe it and react
+    /// when the user changes the permission.
     private(set) var authorization: LocationAuthorization
 
     @ObservationIgnored private let manager: CLLocationManager
-    @ObservationIgnored private var authorizationWaiters: [CheckedContinuation<LocationAuthorization, Never>] = []
+    @ObservationIgnored private var authorizationWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var locationWaiters: [CheckedContinuation<CLLocation, any Error>] = []
 
     init(manager: CLLocationManager = CLLocationManager()) {
@@ -44,9 +46,9 @@ final class LocationService: NSObject, LocationProviding {
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
     }
 
-    func requestAuthorization() async -> LocationAuthorization {
-        guard authorization == .notDetermined else { return authorization }
-        return await withCheckedContinuation { continuation in
+    func requestAuthorization() async {
+        guard authorization == .notDetermined else { return }
+        await withCheckedContinuation { continuation in
             authorizationWaiters.append(continuation)
             manager.requestWhenInUseAuthorization()
         }
@@ -72,7 +74,7 @@ extension LocationService: @preconcurrency CLLocationManagerDelegate {
 
         let waiters = authorizationWaiters
         authorizationWaiters = []
-        waiters.forEach { $0.resume(returning: authorization) }
+        waiters.forEach { $0.resume() }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {

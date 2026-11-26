@@ -18,9 +18,8 @@ final class PreviewLocation: LocationProviding {
         self.behaviour = behaviour
     }
 
-    func requestAuthorization() async -> LocationAuthorization {
+    func requestAuthorization() async {
         authorization = .authorized
-        return authorization
     }
 
     func currentLocation() async throws -> CLLocation {

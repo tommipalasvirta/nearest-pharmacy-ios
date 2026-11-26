@@ -8,7 +8,7 @@ and **Open now** leaves only the open ones.
 
 The web version is in [nearest-pharmacy-web](https://github.com/tommipalasvirta/nearest-pharmacy-web).
 
-<!-- HTML rather than a Markdown table, so the three screenshots render at one size. -->
+<!-- An HTML table, so the three screenshots render at one size. -->
 <table>
   <tr>
     <th>Ranked results</th>
@@ -69,18 +69,18 @@ Use the name of a simulator you have installed (`xcrun simctl list devices avail
 
 ## How it works
 
-1. **Where you are.** `CLLocationManager` with when-in-use permission, wrapped in
-   `LocationService`. The app asks for a single position fix each time it searches.
-2. **What is nearby.** Apple Maps, through MapKit (details under [Data source](#data-source)).
-   The search radius starts at 1.5 km and widens to 5, 15 and 50 km until there are at
-   least five results, the same steps the web app uses.
-3. **Ranking.** `CLLocation.distance(from:)` from your position, nearest first. The rank is
-   the number on the map marker and in the list.
-4. **Directions.** Selecting a marker or a row opens that pharmacy and plans a route with
-   `MKDirections`: on foot up to 3 km, by car beyond that. The route is drawn on the map,
-   and the detail shows its real travel time, its length and the steps.
-5. **Open now.** Once the list is on screen, the app adds opening hours for the same area
-   from OpenStreetMap (details under [Opening hours](#opening-hours)). Rows then read
+1. The app gets your position from `CLLocationManager` with when-in-use permission, wrapped
+   in `LocationService`. It asks for a single position fix each time it searches.
+2. It searches Apple Maps through MapKit (details under [Data source](#data-source)). The
+   search radius starts at 1.5 km and widens to 5, 15 and 50 km until there are at least
+   five results, the same steps the web app uses.
+3. It ranks the results with `CLLocation.distance(from:)` from your position, nearest
+   first. The rank is the number on the map marker and in the list.
+4. Selecting a marker or a row opens that pharmacy and plans a route with `MKDirections`:
+   on foot up to 3 km, by car beyond that. The route is drawn on the map, and the detail
+   shows its real travel time, its length and the steps.
+5. Once the list is on screen, the app adds opening hours for the same area from
+   OpenStreetMap (details under [Opening hours](#opening-hours)). Rows then read
    "Open until 21:00" or "Closed, opens tomorrow 08:00", and the **Open now** button keeps
    only the open pharmacies, on the map as well, numbered again from 1.
 
@@ -115,7 +115,7 @@ example `-demoState searchFailed`. The names are `needsPermission`, `denied`, `r
 
 ## Data source
 
-Pharmacies come from **Apple Maps through MapKit**. It needs no key or account, adds no
+Pharmacies come from Apple Maps through MapKit. It needs no key or account, adds no
 dependency, returns a phone number and website for most places, and hands off to Apple
 Maps for directions.
 
@@ -131,7 +131,7 @@ One MapKit request was not enough, so the app runs two and merges them:
 Apple Maps also lets any business list itself as a pharmacy. In central Helsinki, London
 and New York the category included listings that plainly were not pharmacies. Almost none
 of those had a phone number, while nearly every real pharmacy did, so the app drops results
-without one. It is a heuristic, and its limits are listed below.
+without one. It is a heuristic; [Known limitations](#known-limitations) says where it fails.
 
 The search and the directions each sit behind a protocol (`PharmacySearching`,
 `RouteProviding`), so another source could replace MapKit without changes to the view model
@@ -141,31 +141,31 @@ or the UI. The web app uses OpenStreetMap, which is stricter about what counts a
 
 MapKit gives an app a place's name, address, phone number and website, but not its opening
 hours; Apple only shows those inside its own place card. So the hours come from
-**OpenStreetMap**, the web app's data source, behind `OpeningHoursProviding`:
+OpenStreetMap, the web app's data source, behind `OpeningHoursProviding`:
 
-- **Lookup.** One request to the public Overpass API for every pharmacy with an
+- The app sends one request to the public Overpass API for every pharmacy with an
   `opening_hours` tag in the area the results cover. The position in the request is rounded
   to about 100 m.
-- **Matching.** Apple Maps and OpenStreetMap place and spell the same pharmacy slightly
-  differently. A record is matched when it is within 100 m and shares a distinctive word of
-  the name, or is within 30 m; each record is used once. Words count as shared when their
-  first five letters agree, since Finnish names change their ending ("Hietalahti Pharmacy"
-  and "Hietalahden apteekki"). A pharmacy without a match shows no hours rather than a guess.
-- **Parsing.** `OpeningHours` reads the part of the `opening_hours` syntax pharmacies use:
-  weekday rules, several time ranges, hours past midnight, `off` and `24/7`. Anything else
-  counts as unknown. The web app uses the `opening_hours` npm package for this; a small
-  parser keeps the iOS app free of dependencies.
-- **Time.** Hours are evaluated in the pharmacy's time zone, and again every 30 seconds
-  while the list is on screen.
-- **Saved copy for Helsinki.** The public Overpass servers are shared and at times do not
-  answer, and the app is reviewed at a simulated position in Helsinki. So it ships
+- Apple Maps and OpenStreetMap place and spell the same pharmacy slightly differently. A
+  record is matched when it is within 100 m and shares a distinctive word of the name, or
+  is within 30 m; each record is used once. Words count as shared when their first five
+  letters agree, since Finnish names change their ending ("Hietalahti Pharmacy" and
+  "Hietalahden apteekki"). A pharmacy without a match shows no hours.
+- `OpeningHours` reads the part of the `opening_hours` syntax pharmacies use: weekday
+  rules, several time ranges, hours past midnight, `off` and `24/7`. Anything else counts
+  as unknown. The web app uses the `opening_hours` npm package for this; a small parser
+  keeps the iOS app free of dependencies.
+- Hours are evaluated in the pharmacy's time zone, and again every 30 seconds while the
+  list is on screen.
+- The public Overpass servers are shared and at times do not answer, and the app is
+  reviewed at a simulated position in Helsinki. So it ships
   `HelsinkiPharmacies.overpass.json`: the raw Overpass answer for every pharmacy within
   15 km of Helsinki Central Station, saved on 26 November 2026. Inside that area the hours
   come from this file at once, with no network involved, and the list says so. The live
   lookup still runs and replaces them when it answers; if it fails they stay. The file is
   read by the same decoder as a live answer.
-- **Elsewhere** the hours depend on the live lookup, and the filter is switched off until
-  it answers.
+- Outside that area the hours depend on the live lookup, and the filter is switched off
+  until it answers.
 
 To refresh the saved copy, run this query against an Overpass server and save the answer
 over the file:
@@ -179,25 +179,25 @@ Open Database License.
 
 ## Tradeoffs
 
-- **System components over custom ones.** The map uses MapKit markers with the rank as
+- The UI is built from system components. The map uses MapKit markers with the rank as
   their monogram, the list is a standard sheet with detents, and empty states use
   `ContentUnavailableView`. This gives Dynamic Type, VoiceOver, dark mode and the iOS 26
   look for free, at the cost of less control over the marker design.
-- **One position fix per search, not live tracking.** It is simpler and uses less battery.
-  The refresh button searches again from where you are now.
-- **Ranked by straight-line distance.** Ranking by walking route would need a directions
-  request per pharmacy. The list's walking time is an estimate at 4.8 km/h and reads as
-  "about"; the real route is planned only for the pharmacy you open. Beyond 3 km, where the
-  route is by car, no walking time is shown.
-- **A route preview, not navigation.** The app shows the route and its steps but does not
-  follow you along it. Apple Maps and Google Maps are one tap away for that.
-- **Swift 6 language mode.** Strict concurrency checking is on. The view model and the
-  location service are main-actor types, the other services are `Sendable` structs, and the
-  model values are `Sendable`.
-- **A minimal Info.plist.** The location usage description is the build setting
+- The app takes one position fix per search and does not track you. That is simpler and
+  uses less battery. The refresh button searches again from where you are now.
+- Pharmacies are ranked by straight-line distance, because ranking by walking route would
+  need a directions request per pharmacy. The list's walking time is an estimate at
+  4.8 km/h and reads as "about"; the real route is planned only for the pharmacy you open.
+  Beyond 3 km, where the route is by car, no walking time is shown.
+- The route is a preview. The app shows it and its steps but does not follow you along it.
+  For turn-by-turn navigation the detail has buttons for Apple Maps and Google Maps.
+- The code is in Swift 6 language mode with strict concurrency checking on. The view model
+  and the location service are main-actor types, the other services are `Sendable`
+  structs, and the model values are `Sendable`.
+- `Info.plist` is minimal. The location usage description is the build setting
   `INFOPLIST_KEY_NSLocationWhenInUseUsageDescription`, and Xcode generates the plist. The
-  `Info.plist` file only adds `LSApplicationQueriesSchemes`, which lets the app ask whether
-  Google Maps is installed and has no build-setting equivalent.
+  file only adds `LSApplicationQueriesSchemes`, which lets the app ask whether Google Maps
+  is installed and has no build-setting equivalent.
 
 ## Known limitations
 
@@ -205,7 +205,7 @@ Open Database License.
   such as a pharmaceutical company's office. A real pharmacy listed without a phone number
   is left out.
 - Results stop at 50 km and at what the two searches return.
-- **Opening hours are incomplete.** Only pharmacies that OpenStreetMap has hours for, and
+- Opening hours are incomplete. Only pharmacies that OpenStreetMap has hours for, and
   that can be matched to an Apple Maps result, show them; **Open now** leaves the others
   out and says how many. Public holidays are not taken into account, and the hours can
   differ from the ones in Apple's place card.

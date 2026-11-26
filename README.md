@@ -71,6 +71,9 @@ Use the name of a simulator you have installed (`xcrun simctl list devices avail
 
 The nearest pharmacy is shown first with its distance and a rough walking time. A pharmacy's
 detail also has **Open in Apple Maps**, **Open in Google Maps**, a call link and its website.
+
+**Opening hours and more** (iOS 18 and later) presents Apple's own place card for the
+pharmacy, the panel the Maps app shows, with today's hours and whether it is open now.
 **Open in Google Maps** opens the Google Maps app through its `comgooglemaps://` scheme when
 the app is installed. When it is not, as in the Simulator, the same directions open on the
 Google Maps website, starting from the phone's position.
@@ -145,6 +148,10 @@ is stricter about what counts as a pharmacy and has opening hours.
   is left out.
 - No opening hours. MapKit does not provide them.
 - Results stop at 50 km and at what the two searches return.
+- **No "open now" filter.** MapKit gives apps a place's name, address, phone number and
+  website, but not its opening hours; Apple only shows them inside its place card. Filtering
+  by them would need a second data source such as OpenStreetMap. On iOS 17 the place card
+  is not available, so the hours button is hidden there.
 - The call link does nothing in the Simulator, which has no Phone app.
 - Google Maps cannot be installed in the Simulator, so there **Open in Google Maps** opens
   the website. Google's page then offers to open or install its app, which fails in the

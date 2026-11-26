@@ -11,6 +11,9 @@ struct Pharmacy: Identifiable, Hashable, Sendable {
     var address: String?
     var phoneNumber: String?
     var website: URL?
+    /// Apple Maps' identifier for the place, used to show Apple's own place card.
+    /// Only available from iOS 18.
+    var placeID: String?
 
     var coordinate: CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: latitude, longitude: longitude)

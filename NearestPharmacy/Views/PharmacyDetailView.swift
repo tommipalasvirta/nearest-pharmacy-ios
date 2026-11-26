@@ -35,6 +35,10 @@ struct PharmacyDetailView: View {
             }
 
             Section {
+                if #available(iOS 18.0, *), let placeID = pharmacy.placeID {
+                    PlaceCardButton(placeID: placeID)
+                }
+
                 Button {
                     item.openInMaps()
                 } label: {
@@ -120,6 +124,51 @@ struct PharmacyDetailView: View {
 
     private var rankText: LocalizedStringKey {
         item.rank == 1 ? "Closest to you" : "Number \(item.rank) by distance"
+    }
+}
+
+/// Presents Apple's place card for the pharmacy: the same panel the Maps app shows, with
+/// opening hours, photos and ratings where Apple has them.
+///
+/// MapKit does not give apps the opening hours as data, so this is the way to show them.
+@available(iOS 18.0, *)
+private struct PlaceCardButton: View {
+    let placeID: String
+
+    @State private var mapItem: MKMapItem?
+    @State private var isLoading = false
+    @State private var didFail = false
+
+    var body: some View {
+        Button {
+            Task { await showPlaceCard() }
+        } label: {
+            Label("Opening hours and more", systemImage: "clock.fill")
+        }
+        .disabled(isLoading)
+        .mapItemDetailSheet(item: $mapItem)
+        .alert("Couldn't load the details", isPresented: $didFail) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Check your internet connection and try again.")
+        }
+    }
+
+    private func showPlaceCard() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            mapItem = try await Self.mapItem(for: placeID)
+        } catch {
+            didFail = true
+        }
+    }
+
+    /// Asks Apple Maps for the full place. Runs off the main actor and hands the result
+    /// over, because MapKit's request and map item types are not `Sendable`.
+    private nonisolated static func mapItem(for placeID: String) async throws -> sending MKMapItem {
+        guard let identifier = MKMapItem.Identifier(rawValue: placeID) else { throw MKError(.placemarkNotFound) }
+        return try await MKMapItemRequest(mapItemIdentifier: identifier).mapItem
     }
 }
 

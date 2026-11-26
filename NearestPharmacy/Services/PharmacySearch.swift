@@ -87,6 +87,9 @@ extension Pharmacy {
             phoneNumber: mapItem.phoneNumber,
             website: mapItem.url
         )
+        if #available(iOS 18.0, *) {
+            placeID = mapItem.identifier?.rawValue
+        }
     }
 
     /// "Mannerheimintie 5, Helsinki". `CNPostalAddress.street` already has the house number

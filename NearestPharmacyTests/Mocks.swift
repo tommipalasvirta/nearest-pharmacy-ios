@@ -58,9 +58,15 @@ final class MockRouteProvider: RouteProviding {
 @MainActor
 final class MockOpeningHours: OpeningHoursProviding {
     var result: Result<OpeningHoursLookup, any Error> = .success(OpeningHoursLookup(records: [], source: .live))
+    /// What the app has saved for the area; `nil` for an area it has nothing for.
+    var saved: OpeningHoursLookup?
     /// Runs when a lookup starts, so a test can look at the state while it is in flight.
     var whenRequested: () -> Void = {}
     private(set) var requestedRadii: [CLLocationDistance] = []
+
+    func savedOpeningHours(near location: CLLocation) -> OpeningHoursLookup? {
+        saved
+    }
 
     func openingHours(near location: CLLocation, radius: CLLocationDistance) async throws -> OpeningHoursLookup {
         requestedRadii.append(radius)

@@ -80,6 +80,10 @@ struct PreviewHours: OpeningHoursProviding {
     /// Every pharmacy closed all week, to show what the filter does when nothing is open.
     var allClosed = false
 
+    func savedOpeningHours(near location: CLLocation) -> OpeningHoursLookup? {
+        nil
+    }
+
     func openingHours(near location: CLLocation, radius: CLLocationDistance) async throws -> OpeningHoursLookup {
         let hours = allClosed ? ["Mo-Su off", "Mo-Su off", "Mo-Su off"] : ["24/7", "Mo-Fr 09:00-12:00", "Mo-Su 07:00-23:00"]
         let records = zip(Pharmacy.samples, hours).map { pharmacy, hours in

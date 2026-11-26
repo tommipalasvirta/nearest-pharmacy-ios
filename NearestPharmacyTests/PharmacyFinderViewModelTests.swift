@@ -421,14 +421,48 @@ struct PharmacyFinderViewModelTests {
         #expect(viewModel.hoursPhase == .unavailable)
     }
 
-    @Test func passesOnThatOpeningHoursCameFromTheSnapshot() async {
-        let snapshot = OpeningHoursLookup.Source.snapshot(fetched: "2026-11-26")
-        findFourPharmacies(openingHours: .success(OpeningHoursLookup(records: Self.mixedHours.records, source: snapshot)))
+    // The app carries saved opening hours for some areas. They are there before the network answers.
+
+    private static let savedSource = OpeningHoursLookup.Source.snapshot(fetched: "2026-11-26")
+    /// Saved hours that disagree with `mixedHours`, so a test can tell which ones are in use.
+    private static let savedHours = OpeningHoursLookup(
+        records: [Fixture.record(for: closed, hours: "24/7")],
+        source: savedSource
+    )
+
+    @Test func showsSavedOpeningHoursWhileTheLookupIsRunning() async {
+        findFourPharmacies(openingHours: .success(Self.mixedHours))
+        openingHours.saved = Self.savedHours
+        let viewModel = makeViewModel()
+        var phaseDuringLookup: PharmacyFinderViewModel.HoursPhase?
+        openingHours.whenRequested = { phaseDuringLookup = viewModel.hoursPhase }
+
+        await viewModel.start()
+
+        #expect(phaseDuringLookup == .loaded(Self.savedSource))
+    }
+
+    @Test func replacesSavedOpeningHoursWithCurrentOnes() async {
+        findFourPharmacies(openingHours: .success(Self.mixedHours))
+        openingHours.saved = Self.savedHours
         let viewModel = makeViewModel()
 
         await viewModel.start()
 
-        #expect(viewModel.hoursPhase == .loaded(snapshot))
+        #expect(viewModel.hoursPhase == .loaded(.live))
+        #expect(viewModel.openStatus(for: Self.closed) == .closed(opens: Fixture.wednesday(at: 14)))
+    }
+
+    @Test func keepsSavedOpeningHoursWhenTheLookupFails() async {
+        findFourPharmacies(openingHours: .failure(TestError()))
+        openingHours.saved = Self.savedHours
+        let viewModel = makeViewModel()
+        viewModel.showsOpenOnly = true
+
+        await viewModel.start()
+
+        #expect(viewModel.hoursPhase == .loaded(Self.savedSource))
+        #expect(viewModel.visiblePharmacies.map(\.pharmacy) == [Self.closed])
     }
 
     @Test func keepsTheFilterAndLoadsHoursAgainWhenSearchingAgain() async {

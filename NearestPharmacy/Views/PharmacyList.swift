@@ -61,7 +61,7 @@ private struct OpeningHoursFootnote: View {
                     Text("^[\(viewModel.unknownHoursCount) pharmacy](inflect: true) with unknown opening hours not shown.")
                 }
                 if case .snapshot(let fetched) = source {
-                    Text("The opening hours service did not answer, so these hours are from a copy saved on \(Self.displayDate(fetched)).")
+                    Text("These opening hours are from a copy saved with the app on \(Self.displayDate(fetched)).")
                 }
                 Text("Opening hours © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. They can be out of date and do not cover public holidays.")
             }

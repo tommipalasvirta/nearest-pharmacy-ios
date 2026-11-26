@@ -7,53 +7,47 @@ private let tampere = CLLocation(latitude: 61.4978, longitude: 23.7610)
 struct OpenStreetMapOpeningHoursTests {
     private let liveRecord = OpeningHoursRecord(name: "Live", latitude: 60.17, longitude: 24.94, hours: "24/7")
 
+    private let savedRecord = OpeningHoursRecord(name: "Saved", latitude: 60.18, longitude: 24.95, hours: "Mo-Fr 08:00-20:00")
+
     /// One saved pharmacy, in an area reaching 15 km from Helsinki Central Station.
-    private func makeSnapshot() throws -> OpeningHoursSnapshot {
-        let json = """
-        {
-          "fetched": "2026-11-26",
-          "center": { "latitude": 60.1699, "longitude": 24.9384 },
-          "radius": 15000,
-          "places": [
-            { "name": "Saved", "latitude": 60.18, "longitude": 24.95, "hours": "Mo-Fr 08:00-20:00" }
-          ]
-        }
-        """
-        return try JSONDecoder().decode(OpeningHoursSnapshot.self, from: Data(json.utf8))
+    private var snapshot: OpeningHoursSnapshot {
+        OpeningHoursSnapshot(fetched: "2026-11-26", center: Fixture.origin.coordinate, radius: 15_000, places: [savedRecord])
     }
 
-    @Test func usesTheLiveAnswerWhenThereIsOne() async throws {
-        let service = OpenStreetMapOpeningHours(live: { [liveRecord] _, _ in [liveRecord] }, snapshot: try makeSnapshot())
+    @Test func looksUpCurrentHoursFromTheNetwork() async throws {
+        let service = OpenStreetMapOpeningHours(live: { [liveRecord] _, _ in [liveRecord] }, snapshot: snapshot)
 
         let lookup = try await service.openingHours(near: Fixture.origin, radius: 1_000)
 
         #expect(lookup == OpeningHoursLookup(records: [liveRecord], source: .live))
     }
 
-    @Test func fallsBackToTheSnapshotWhenTheLiveLookupFails() async throws {
-        let snapshot = try makeSnapshot()
+    @Test func aFailedLookupIsAnErrorEvenWhereThereAreSavedHours() async {
         let service = OpenStreetMapOpeningHours(live: { _, _ in throw TestError() }, snapshot: snapshot)
-
-        let lookup = try await service.openingHours(near: Fixture.origin, radius: 1_000)
-
-        #expect(lookup.source == .snapshot(fetched: "2026-11-26"))
-        #expect(lookup.records == snapshot.places)
-    }
-
-    @Test func failsOutsideTheAreaTheSnapshotCovers() async throws {
-        let service = OpenStreetMapOpeningHours(live: { _, _ in throw TestError() }, snapshot: try makeSnapshot())
-
-        await #expect(throws: TestError.self) {
-            try await service.openingHours(near: tampere, radius: 1_000)
-        }
-    }
-
-    @Test func failsWithoutASnapshot() async {
-        let service = OpenStreetMapOpeningHours(live: { _, _ in throw TestError() }, snapshot: nil)
 
         await #expect(throws: TestError.self) {
             try await service.openingHours(near: Fixture.origin, radius: 1_000)
         }
+    }
+
+    @Test @MainActor func hasSavedHoursInsideTheAreaTheSnapshotCovers() {
+        let service = OpenStreetMapOpeningHours(live: { _, _ in [] }, snapshot: snapshot)
+
+        let saved = service.savedOpeningHours(near: Fixture.origin)
+
+        #expect(saved == OpeningHoursLookup(records: [savedRecord], source: .snapshot(fetched: "2026-11-26")))
+    }
+
+    @Test @MainActor func hasNoSavedHoursOutsideThatArea() {
+        let service = OpenStreetMapOpeningHours(live: { _, _ in [] }, snapshot: snapshot)
+
+        #expect(service.savedOpeningHours(near: tampere) == nil)
+    }
+
+    @Test @MainActor func hasNoSavedHoursWithoutASnapshot() {
+        let service = OpenStreetMapOpeningHours(live: { _, _ in [] }, snapshot: nil)
+
+        #expect(service.savedOpeningHours(near: Fixture.origin) == nil)
     }
 }
 
@@ -61,9 +55,30 @@ struct OpeningHoursSnapshotTests {
     @Test func theBundledSnapshotCoversHelsinkiOnly() throws {
         let snapshot = try #require(OpeningHoursSnapshot.helsinki)
 
-        #expect(!snapshot.places.isEmpty)
         #expect(snapshot.covers(Fixture.origin))
         #expect(!snapshot.covers(tampere))
+    }
+
+    /// The bundled file is a raw Overpass answer; its pharmacies without hours are left out.
+    @Test func theBundledSnapshotIsReadFromTheRawOverpassAnswer() throws {
+        let snapshot = try #require(OpeningHoursSnapshot.helsinki)
+
+        #expect(snapshot.places.count == 89)
+        #expect(snapshot.fetched == "2026-11-26")
+    }
+
+    @Test func everyBundledOpeningHoursValueCanBeRead() throws {
+        let snapshot = try #require(OpeningHoursSnapshot.helsinki)
+
+        #expect(snapshot.places.filter { OpeningHours(osm: $0.hours) == nil }.isEmpty)
+    }
+
+    @Test func anOverpassAnswerThatRanOutOfTimeIsAFailure() {
+        let json = #"{ "elements": [], "remark": "runtime error: Query timed out" }"#
+
+        #expect(throws: URLError.self) {
+            try Overpass.records(from: Data(json.utf8))
+        }
     }
 }
 
@@ -148,6 +163,20 @@ struct OpeningHoursMatchingTests {
     }
 
     /// Both are called "Apteekki", which says nothing about which pharmacy it is.
+    /// Finnish names change their ending: "Hietalahti" and "Hietalahden" are the same place.
+    @Test func matchesNamesThatDifferOnlyInTheirEnding() {
+        let hietalahti = Fixture.pharmacy("Hietalahti Pharmacy", metresNorth: 0)
+        let record = makeRecord("Hietalahden apteekki", metresNorth: 60)
+
+        #expect([record].matched(to: [hietalahti]) == [hietalahti.id: record])
+    }
+
+    @Test func doesNotMatchShortWordsThatOnlyStartAlike() {
+        let record = makeRecord("Ylä-Malmin apteekki", metresNorth: 60)
+
+        #expect([record].matched(to: [pharmacy]).isEmpty)
+    }
+
     @Test func doesNotMatchOnTheWordForPharmacyAlone() {
         let record = makeRecord("Kampin Apteekki", metresNorth: 60)
 

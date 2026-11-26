@@ -70,8 +70,8 @@ Use the name of a simulator you have installed (`xcrun simctl list devices avail
    `MKDirections`: on foot up to 3 km, by car beyond that. The route is drawn on the map,
    and the detail shows its real travel time, its length and the steps.
 
-5. **Open now.** Once the list is on screen, the app looks up opening hours for the same
-   area from OpenStreetMap (details under [Opening hours](#opening-hours)). Rows then read
+5. **Open now.** Once the list is on screen, the app adds opening hours for the same area
+   from OpenStreetMap (details under [Opening hours](#opening-hours)). Rows then read
    "Open until 21:00" or "Closed, opens tomorrow 08:00", and the **Open now** button keeps
    only the open pharmacies, on the map as well, numbered again from 1.
 
@@ -138,7 +138,9 @@ hours; Apple only shows those inside its own place card. So the hours come from
   to about 100 m.
 - **Matching.** Apple Maps and OpenStreetMap place and spell the same pharmacy slightly
   differently. A record is matched when it is within 100 m and shares a distinctive word of
-  the name, or is within 30 m; each record is used once. A pharmacy without a match shows
+  the name, or is within 30 m; each record is used once. Words count as shared when their
+  first five letters agree, since Finnish names change their ending ("Hietalahti Pharmacy"
+  and "Hietalahden apteekki"). A pharmacy without a match shows
   no hours rather than a guess.
 - **Parsing.** `OpeningHours` reads the part of the `opening_hours` syntax pharmacies use:
   weekday rules, several time ranges, hours past midnight, `off` and `24/7`. Anything else
@@ -146,10 +148,22 @@ hours; Apple only shows those inside its own place card. So the hours come from
   parser keeps the iOS app free of dependencies.
 - **Time.** Hours are evaluated in the pharmacy's time zone, and again every 30 seconds
   while the list is on screen.
-- **Fallback.** The public Overpass servers are shared and at times do not answer. Then the
-  app uses `HelsinkiOpeningHours.json`, a copy saved on 26 November 2026 that covers 15 km
-  around central Helsinki, and says so under the list. Elsewhere the filter is switched off
-  until the service answers.
+- **Saved copy for Helsinki.** The public Overpass servers are shared and at times do not
+  answer, and the app is reviewed at a simulated position in Helsinki. So it ships
+  `HelsinkiPharmacies.overpass.json`: the raw Overpass answer for every pharmacy within
+  15 km of Helsinki Central Station, saved on 26 November 2026. Inside that area the hours
+  come from this file at once, with no network involved, and the list says so. The live
+  lookup still runs and replaces them when it answers; if it fails they stay. The file is
+  read by the same decoder as a live answer.
+- **Elsewhere** the hours depend on the live lookup, and the filter is switched off until
+  it answers.
+
+To refresh the saved copy, run this query against an Overpass server and save the answer
+over the file:
+
+```
+[out:json][timeout:60];nwr["amenity"="pharmacy"](around:15000,60.1699,24.9384);out center tags;
+```
 
 Data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the
 Open Database License.
@@ -185,8 +199,9 @@ Open Database License.
   out and says how many. Public holidays are not taken into account, and the hours can
   differ from the ones in Apple's place card.
 - The live opening hours lookup could not be reached while this was built, so in the
-  Simulator only the bundled Helsinki copy was exercised; the decoding of a live response
-  is unit tested.
+  Simulator only the saved Helsinki copy was exercised. The saved copy is a raw Overpass
+  answer read by the same decoder, and the request itself is the untested part.
+- The saved copy goes out of date. It is a snapshot from 26 November 2026.
 - On iOS 17 Apple's place card is not available, so its button is hidden there.
 - The call link does nothing in the Simulator, which has no Phone app.
 - Google Maps cannot be installed in the Simulator, so there **Open in Google Maps** opens
@@ -212,7 +227,7 @@ NearestPharmacy/
   Services/PharmacySearch.swift   The search protocol and the MapKit implementation
   Services/RouteProvider.swift    The route protocol and the MKDirections implementation
   Services/OpeningHoursService.swift  Opening hours from OpenStreetMap, with the snapshot fallback
-  Resources/HelsinkiOpeningHours.json  Saved opening hours for the Helsinki area
+  Resources/HelsinkiPharmacies.overpass.json  Raw saved OpenStreetMap answer for the Helsinki area
   ViewModels/                     PharmacyFinderViewModel: the state machine
   Views/                          Map, sheet, list, detail and permission screens
 NearestPharmacyTests/             Swift Testing tests with mock services

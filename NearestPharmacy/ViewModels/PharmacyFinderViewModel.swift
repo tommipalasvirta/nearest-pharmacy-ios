@@ -204,23 +204,35 @@ final class PharmacyFinderViewModel {
         }
     }
 
-    /// Looks up opening hours for the area the results cover and matches them to the results.
-    /// A failure only means the filter is not offered; the list is unaffected.
+    /// Gives the results their opening hours: saved ones at once where the app has them,
+    /// then current ones from the network. A failed lookup leaves the saved hours in place;
+    /// without those the filter is not offered. The list is unaffected either way.
     private func loadOpeningHours(for pharmacies: [RankedPharmacy], around origin: CLLocation, refresh id: Int) async {
         guard let furthest = pharmacies.last else { return }
 
-        hoursPhase = .loading
+        if let saved = hours.savedOpeningHours(near: origin) {
+            apply(saved, to: pharmacies)
+        }
+        if !canFilterByOpenNow {
+            hoursPhase = .loading
+        }
+
         do {
             let lookup = try await hours.openingHours(near: origin, radius: furthest.distance)
             guard id == refreshID else { return }
-            schedules = lookup.records
-                .matched(to: pharmacies.map(\.pharmacy))
-                .compactMapValues { OpeningHours(osm: $0.hours) }
-            hoursPhase = schedules.isEmpty ? .unavailable : .loaded(lookup.source)
+            apply(lookup, to: pharmacies)
         } catch {
-            guard id == refreshID else { return }
+            guard id == refreshID, !canFilterByOpenNow else { return }
             hoursPhase = .unavailable
         }
+    }
+
+    /// Matches the looked-up records to the results and keeps the hours that can be read.
+    private func apply(_ lookup: OpeningHoursLookup, to pharmacies: [RankedPharmacy]) {
+        schedules = lookup.records
+            .matched(to: pharmacies.map(\.pharmacy))
+            .compactMapValues { OpeningHours(osm: $0.hours) }
+        hoursPhase = schedules.isEmpty ? .unavailable : .loaded(lookup.source)
     }
 
     /// Plans a route from the user's position to `item`, for the map and the detail screen.

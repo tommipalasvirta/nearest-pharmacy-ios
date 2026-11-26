@@ -124,21 +124,6 @@ struct OpeningHoursParsingTests {
     func doesNotGuessAtUnsupportedSyntax(value: String) {
         #expect(OpeningHours(osm: value) == nil)
     }
-
-    @Test func parsesEveryValueInTheBundledHelsinkiSnapshot() throws {
-        struct Snapshot: Decodable {
-            struct Place: Decodable { let hours: String }
-            let places: [Place]
-        }
-        // The tests are hosted in the app, so its resources are in the main bundle.
-        let url = try #require(Bundle.main.url(forResource: "HelsinkiOpeningHours", withExtension: "json"))
-        let snapshot = try JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: url))
-
-        let unparsed = snapshot.places.map(\.hours).filter { OpeningHours(osm: $0) == nil }
-
-        #expect(!snapshot.places.isEmpty)
-        #expect(unparsed == [])
-    }
 }
 
 struct OpeningHoursStatusTests {

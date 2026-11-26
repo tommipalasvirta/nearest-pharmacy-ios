@@ -25,26 +25,30 @@ struct OpeningHoursLookup: Equatable, Sendable {
     let source: Source
 }
 
-/// Looks up opening hours around a point. Apple Maps does not give them to apps, so they
-/// come from a second source and are matched to the search results afterwards.
+/// Opening hours around a point. Apple Maps does not give them to apps, so they come from
+/// a second source and are matched to the search results afterwards.
 protocol OpeningHoursProviding: Sendable {
+    /// Hours the app already has for the area around `location`, available at once.
+    @MainActor func savedOpeningHours(near location: CLLocation) -> OpeningHoursLookup?
+    /// Current hours from the network.
     func openingHours(near location: CLLocation, radius: CLLocationDistance) async throws -> OpeningHoursLookup
 }
 
-/// Opening hours from OpenStreetMap: the live Overpass API first, and the bundled Helsinki
-/// snapshot when that fails. The public Overpass servers are a shared, rate-limited resource
-/// and are at times unreachable; the snapshot keeps the feature working around Helsinki.
+/// Opening hours from OpenStreetMap. Around Helsinki the app carries a saved copy, so hours
+/// are there at once and do not depend on the network; the live Overpass API then brings
+/// them up to date when it answers. The public Overpass servers are a shared, rate-limited
+/// resource and are at times unreachable.
 struct OpenStreetMapOpeningHours: OpeningHoursProviding {
     var live: @Sendable (CLLocation, CLLocationDistance) async throws -> [OpeningHoursRecord] = Overpass.openingHours
     var snapshot: OpeningHoursSnapshot? = .helsinki
 
+    func savedOpeningHours(near location: CLLocation) -> OpeningHoursLookup? {
+        guard let snapshot, snapshot.covers(location) else { return nil }
+        return OpeningHoursLookup(records: snapshot.places, source: .snapshot(fetched: snapshot.fetched))
+    }
+
     func openingHours(near location: CLLocation, radius: CLLocationDistance) async throws -> OpeningHoursLookup {
-        do {
-            return OpeningHoursLookup(records: try await live(location, radius), source: .live)
-        } catch {
-            guard let snapshot, snapshot.covers(location) else { throw error }
-            return OpeningHoursLookup(records: snapshot.places, source: .snapshot(fetched: snapshot.fetched))
-        }
+        OpeningHoursLookup(records: try await live(location, radius), source: .live)
     }
 }
 
@@ -86,7 +90,15 @@ enum Overpass {
     }
 
     static func records(from data: Data) throws -> [OpeningHoursRecord] {
-        try JSONDecoder().decode(Response.self, from: data).elements.compactMap(\.record)
+        try response(from: data).elements.compactMap(\.record)
+    }
+
+    /// Decodes an Overpass answer. A query that ran out of time or memory still comes back
+    /// as a success with no elements and a remark, which is a failure, not an empty area.
+    static func response(from data: Data) throws -> Response {
+        let response = try JSONDecoder().decode(Response.self, from: data)
+        if response.elements.isEmpty, response.remark != nil { throw URLError(.badServerResponse) }
+        return response
     }
 
     private static func request(to endpoint: URL, query: String) -> URLRequest {
@@ -98,11 +110,18 @@ enum Overpass {
         return request
     }
 
-    private struct Response: Decodable {
+    struct Response: Decodable {
+        struct Metadata: Decodable {
+            /// When the data was current, for example "2026-11-26T18:11:07Z".
+            let timestamp_osm_base: String?
+        }
+
+        let osm3s: Metadata?
+        let remark: String?
         let elements: [Element]
     }
 
-    private struct Element: Decodable {
+    struct Element: Decodable {
         struct Position: Decodable {
             let lat: Double
             let lon: Double
@@ -130,15 +149,10 @@ enum Overpass {
 }
 
 /// Opening hours saved from OpenStreetMap for one area and shipped inside the app.
-struct OpeningHoursSnapshot: Decodable, Sendable {
-    struct Center: Decodable, Sendable {
-        let latitude: CLLocationDegrees
-        let longitude: CLLocationDegrees
-    }
-
-    /// The day the data was saved, "yyyy-MM-dd".
+struct OpeningHoursSnapshot: Sendable {
+    /// The day the data was current, "yyyy-MM-dd".
     let fetched: String
-    let center: Center
+    let center: CLLocationCoordinate2D
     /// The saved area reaches this many metres from `center`.
     let radius: CLLocationDistance
     let places: [OpeningHoursRecord]
@@ -147,13 +161,35 @@ struct OpeningHoursSnapshot: Decodable, Sendable {
         location.distance(from: CLLocation(latitude: center.latitude, longitude: center.longitude)) <= radius
     }
 
-    /// Pharmacies within 15 km of central Helsinki.
+    /// Every pharmacy within 15 km of Helsinki Central Station.
+    ///
+    /// The file is an Overpass answer exactly as the server sent it, for the query
+    /// `nwr["amenity"="pharmacy"](around:15000,60.1699,24.9384);out center tags;`. It goes
+    /// through the same decoding as a live answer, and can be replaced by running that query
+    /// again and saving the result.
     static let helsinki: OpeningHoursSnapshot? = {
-        guard let url = Bundle.main.url(forResource: "HelsinkiOpeningHours", withExtension: "json"),
+        guard let url = Bundle.main.url(forResource: "HelsinkiPharmacies.overpass", withExtension: "json"),
               let data = try? Data(contentsOf: url)
         else { return nil }
-        return try? JSONDecoder().decode(OpeningHoursSnapshot.self, from: data)
+        return try? OpeningHoursSnapshot(
+            overpassAnswer: data,
+            center: CLLocationCoordinate2D(latitude: 60.1699, longitude: 24.9384),
+            radius: 15_000
+        )
     }()
+}
+
+extension OpeningHoursSnapshot {
+    /// Reads a saved Overpass answer. The day comes from the answer's own timestamp.
+    init(overpassAnswer data: Data, center: CLLocationCoordinate2D, radius: CLLocationDistance) throws {
+        let response = try Overpass.response(from: data)
+        self.init(
+            fetched: String(response.osm3s?.timestamp_osm_base?.prefix(10) ?? ""),
+            center: center,
+            radius: radius,
+            places: response.elements.compactMap(\.record)
+        )
+    }
 }
 
 extension Collection where Element == OpeningHoursRecord {
@@ -162,8 +198,8 @@ extension Collection where Element == OpeningHoursRecord {
     ///
     /// Apple Maps and OpenStreetMap place the same pharmacy some metres apart and spell its
     /// name differently, and a shopping centre can hold several pharmacies. So a record within
-    /// 100 m must share a distinctive word of the name, and one that does not has to be within
-    /// 30 m. Name matches are paired first, the closest pairs before the others, and a record
+    /// 100 m must share a distinctive word of the name (see `shareAWord`), and one that does
+    /// not has to be within 30 m. Name matches are paired first, the closest pairs before the others, and a record
     /// is used for one pharmacy only. A wrong match would show another pharmacy's hours, which
     /// is worse than showing none.
     func matched(to pharmacies: [Pharmacy]) -> [Pharmacy.ID: OpeningHoursRecord] {
@@ -172,7 +208,7 @@ extension Collection where Element == OpeningHoursRecord {
             let words = distinctiveWords(in: pharmacy.name)
             for (index, record) in enumerated() {
                 let distance = record.location.distance(from: pharmacy.location)
-                let sharesName = !words.isDisjoint(with: distinctiveWords(in: record.name))
+                let sharesName = shareAWord(words, distinctiveWords(in: record.name))
                 if distance <= (sharesName ? 100 : 30) {
                     candidates.append((pharmacy, index, sharesName, distance))
                 }
@@ -188,6 +224,17 @@ extension Collection where Element == OpeningHoursRecord {
             usedRecords.insert(candidate.record)
         }
         return matches
+    }
+}
+
+/// Whether two names have a word in common. Words also count as the same when their first
+/// five letters agree, because Finnish names change their ending: Apple Maps has
+/// "Hietalahti Pharmacy" where OpenStreetMap has "Hietalahden apteekki".
+private func shareAWord(_ first: Set<String>, _ second: Set<String>) -> Bool {
+    first.contains { word in
+        second.contains { other in
+            word == other || (word.count >= 5 && other.count >= 5 && word.prefix(5) == other.prefix(5))
+        }
     }
 }
 

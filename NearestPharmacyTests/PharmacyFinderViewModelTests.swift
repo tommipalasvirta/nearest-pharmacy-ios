@@ -344,10 +344,12 @@ struct RankedPharmacyTests {
         #expect(url?.absoluteString == "comgooglemaps://?saddr=&daddr=60.1699,24.9384&directionsmode=driving")
     }
 
-    @Test func fallsBackToTheSameDirectionsOnTheGoogleMapsWebsite() {
-        let url = ranked(distance: 500).googleMapsWebURL
+    @Test func linksToTheSameDirectionsOnTheGoogleMapsWebsite() {
+        let origin = CLLocationCoordinate2D(latitude: 60.17, longitude: 24.94)
 
-        #expect(url?.absoluteString == "https://www.google.com/maps/dir/?api=1&destination=60.1699%2C24.9384&travelmode=walking")
+        let url = ranked(distance: 500).googleMapsWebURL(from: origin)
+
+        #expect(url?.absoluteString == "https://www.google.com/maps/dir/?api=1&origin=60.17%2C24.94&destination=60.1699%2C24.9384&travelmode=walking")
     }
 
     /// 80 m per minute, rounded to the nearest minute and never less than one.

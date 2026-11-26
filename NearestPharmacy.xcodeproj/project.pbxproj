@@ -18,6 +18,7 @@
 
 /* Begin PBXFileReference section */
 		4E5000000000000000000012 /* Helsinki.gpx */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = Helsinki.gpx; sourceTree = "<group>"; };
+		4E5000000000000000000013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		4E5000000000000000000020 /* NearestPharmacy.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NearestPharmacy.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4E5000000000000000000021 /* NearestPharmacyTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NearestPharmacyTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -59,6 +60,7 @@
 				4E5000000000000000000010 /* NearestPharmacy */,
 				4E5000000000000000000011 /* NearestPharmacyTests */,
 				4E5000000000000000000012 /* Helsinki.gpx */,
+				4E5000000000000000000013 /* Info.plist */,
 				4E5000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -332,6 +334,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Nearest pharmacy";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Your location is used to find the pharmacies closest to you. It is only sent to Apple Maps to run the search and is never stored.";
@@ -359,6 +362,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Nearest pharmacy";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Your location is used to find the pharmacies closest to you. It is only sent to Apple Maps to run the search and is never stored.";

@@ -71,8 +71,9 @@ Use the name of a simulator you have installed (`xcrun simctl list devices avail
 
 The nearest pharmacy is shown first with its distance and a rough walking time. A pharmacy's
 detail also has **Open in Apple Maps**, **Open in Google Maps**, a call link and its website.
-Google Maps opens in its app through the `comgooglemaps://` scheme; if the app is not
-installed, the same directions open on the Google Maps website instead.
+**Open in Google Maps** opens the Google Maps app through its `comgooglemaps://` scheme when
+the app is installed. When it is not, as in the Simulator, the same directions open on the
+Google Maps website, starting from the phone's position.
 
 ### States
 
@@ -132,8 +133,10 @@ is stricter about what counts as a pharmacy and has opening hours.
   follow you along it. Apple Maps and Google Maps are one tap away for that.
 - **Swift 6 language mode.** Strict concurrency checking is on; the services and the view
   model are main-actor types and the model values are `Sendable`.
-- **No Info.plist file.** The location usage description is the build setting
-  `INFOPLIST_KEY_NSLocationWhenInUseUsageDescription`, and Xcode generates the plist.
+- **A minimal Info.plist.** The location usage description is the build setting
+  `INFOPLIST_KEY_NSLocationWhenInUseUsageDescription`, and Xcode generates the plist. The
+  `Info.plist` file only adds `LSApplicationQueriesSchemes`, which lets the app ask whether
+  Google Maps is installed and has no build-setting equivalent.
 
 ## Known limitations
 
@@ -143,8 +146,11 @@ is stricter about what counts as a pharmacy and has opening hours.
 - No opening hours. MapKit does not provide them.
 - Results stop at 50 km and at what the two searches return.
 - The call link does nothing in the Simulator, which has no Phone app.
-- Google Maps cannot be installed in the Simulator, so there **Open in Google Maps** always
-  opens the website. Opening the app itself is untested.
+- Google Maps cannot be installed in the Simulator, so there **Open in Google Maps** opens
+  the website. Google's page then offers to open or install its app, which fails in the
+  Simulator ("Safari cannot open the page"); choose **Stay on web** to see the route. The
+  app path was tested with a stand-in app that registers the same URL scheme, not with
+  Google Maps itself.
 - If a route cannot be planned, for example offline, the detail says so and the map shows
   no line.
 - iPhone only, portrait only, English only.
@@ -165,6 +171,7 @@ NearestPharmacy/
   Views/                          Map, sheet, list, detail and permission screens
 NearestPharmacyTests/             Swift Testing tests with mock services
 Helsinki.gpx                      Simulated location for the scheme
+Info.plist                        The one key that build settings cannot express
 ```
 
 ## License

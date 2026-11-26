@@ -1,5 +1,6 @@
 import MapKit
 import SwiftUI
+import UIKit
 
 /// One pharmacy: where it is, the route to it, and the ways to act on it.
 /// The route itself is drawn on the map behind the sheet.
@@ -107,14 +108,13 @@ struct PharmacyDetailView: View {
         }
     }
 
-    /// Opens the Google Maps app. Only when it is not installed, which iOS reports by
-    /// declining the app's URL, do the same directions open on the Google Maps website.
+    /// Opens the Google Maps app when it is installed, and otherwise the same directions
+    /// on the Google Maps website.
     private func openInGoogleMaps() {
-        guard let appURL = item.googleMapsAppURL, let webURL = item.googleMapsWebURL else { return }
-        openURL(appURL) { opened in
-            if !opened {
-                openURL(webURL)
-            }
+        if let appURL = item.googleMapsAppURL, UIApplication.shared.canOpenURL(appURL) {
+            openURL(appURL)
+        } else if let webURL = item.googleMapsWebURL(from: viewModel.userLocation?.coordinate) {
+            openURL(webURL)
         }
     }
 
@@ -163,15 +163,20 @@ extension RankedPharmacy {
 
 extension RankedPharmacy {
     /// Directions in the Google Maps app, through its own URL scheme. An empty `saddr`
-    /// starts from the user's current location.
+    /// starts from the user's current location. The scheme is declared in Info.plist so
+    /// that the app can ask whether Google Maps is installed.
     var googleMapsAppURL: URL? {
         URL(string: "comgooglemaps://?saddr=&daddr=\(pharmacy.latitude),\(pharmacy.longitude)&directionsmode=\(googleMapsTravelMode)")
     }
 
-    /// The same directions on the Google Maps website, for when the app is not installed.
-    /// Google's Maps URLs format asks for the comma between the coordinates to be encoded.
-    var googleMapsWebURL: URL? {
-        URL(string: "https://www.google.com/maps/dir/?api=1&destination=\(pharmacy.latitude)%2C\(pharmacy.longitude)&travelmode=\(googleMapsTravelMode)")
+    /// The same directions on the Google Maps website, in Google's cross-platform Maps URLs
+    /// format (commas encoded, as its documentation asks).
+    ///
+    /// The origin is passed explicitly: without it the website guesses the start from the
+    /// network address, which can be far from where the phone actually is.
+    func googleMapsWebURL(from origin: CLLocationCoordinate2D?) -> URL? {
+        let start = origin.map { "&origin=\($0.latitude)%2C\($0.longitude)" } ?? ""
+        return URL(string: "https://www.google.com/maps/dir/?api=1\(start)&destination=\(pharmacy.latitude)%2C\(pharmacy.longitude)&travelmode=\(googleMapsTravelMode)")
     }
 
     /// The same mode as the in-app route.

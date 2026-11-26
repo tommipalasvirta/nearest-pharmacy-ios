@@ -1,15 +1,19 @@
 import SwiftUI
 
 /// The distance-sorted list: the nearest pharmacy as a prominent card, the rest as rows.
+/// With the "open now" filter on, it holds only the pharmacies that are open.
 struct PharmacyList: View {
-    let pharmacies: [RankedPharmacy]
+    let viewModel: PharmacyFinderViewModel
 
     var body: some View {
+        let pharmacies = viewModel.visiblePharmacies
+        let isFiltering = viewModel.isFilteringByOpenNow
+
         List {
             if let nearest = pharmacies.first {
-                Section("Closest to you") {
+                Section(isFiltering ? "Closest open pharmacy" : "Closest to you") {
                     NavigationLink(value: nearest) {
-                        NearestPharmacyCard(item: nearest)
+                        NearestPharmacyCard(item: nearest, hours: viewModel.hoursSummary(for: nearest.pharmacy))
                     }
                     // Opening a pharmacy plans its route, so this is the same destination as the card.
                     NavigationLink(value: nearest) {
@@ -21,22 +25,60 @@ struct PharmacyList: View {
 
             let others = pharmacies.dropFirst()
             if !others.isEmpty {
-                Section("Also nearby") {
+                Section(isFiltering ? "Also open" : "Also nearby") {
                     ForEach(others) { item in
                         NavigationLink(value: item) {
-                            PharmacyRow(item: item)
+                            PharmacyRow(item: item, hours: viewModel.hoursSummary(for: item.pharmacy))
                         }
                     }
                 }
+            }
+
+            Section {
+            } footer: {
+                OpeningHoursFootnote(viewModel: viewModel)
             }
         }
         .listStyle(.insetGrouped)
     }
 }
 
+/// Where the opening hours come from, and what the filter leaves out.
+private struct OpeningHoursFootnote: View {
+    let viewModel: PharmacyFinderViewModel
+
+    var body: some View {
+        switch viewModel.hoursPhase {
+        case .idle:
+            EmptyView()
+        case .loading:
+            Text("Loading opening hours…")
+        case .unavailable:
+            Text("Opening hours are not available for these pharmacies right now, so they can't be filtered by them.")
+        case .loaded(let source):
+            VStack(alignment: .leading, spacing: 6) {
+                if viewModel.isFilteringByOpenNow, viewModel.unknownHoursCount > 0 {
+                    Text("^[\(viewModel.unknownHoursCount) pharmacy](inflect: true) with unknown opening hours not shown.")
+                }
+                if case .snapshot(let fetched) = source {
+                    Text("The opening hours service did not answer, so these hours are from a copy saved on \(Self.displayDate(fetched)).")
+                }
+                Text("Opening hours © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. They can be out of date and do not cover public holidays.")
+            }
+        }
+    }
+
+    /// "2026-11-26" as "26 Nov 2026", or unchanged if it is not a date.
+    private static func displayDate(_ day: String) -> String {
+        guard let date = try? Date(day, strategy: .iso8601.year().month().day()) else { return day }
+        return date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: .gmt))
+    }
+}
+
 /// The nearest pharmacy, with its distance and walking time given the most weight.
 struct NearestPharmacyCard: View {
     let item: RankedPharmacy
+    var hours: HoursSummary?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -49,6 +91,9 @@ struct NearestPharmacyCard: View {
                         Text(address)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                    }
+                    if let hours {
+                        HoursText(hours: hours)
                     }
                 }
             }
@@ -65,12 +110,13 @@ struct NearestPharmacyCard: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(item.accessibilityDescription)
+        .accessibilityLabel(item.accessibilityDescription(hours: hours))
     }
 }
 
 struct PharmacyRow: View {
     let item: RankedPharmacy
+    var hours: HoursSummary?
 
     var body: some View {
         AdaptiveStack(spacing: 12) {
@@ -84,6 +130,9 @@ struct PharmacyRow: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
+                if let hours {
+                    HoursText(hours: hours)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -93,7 +142,19 @@ struct PharmacyRow: View {
                 .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(item.accessibilityDescription)
+        .accessibilityLabel(item.accessibilityDescription(hours: hours))
+    }
+}
+
+/// "Open until 21:00" in the accent colour, "Closed, opens 08:00" in grey. The words carry
+/// the meaning; the colour only helps to scan the list.
+struct HoursText: View {
+    let hours: HoursSummary
+
+    var body: some View {
+        Text(hours.text)
+            .font(.subheadline)
+            .foregroundStyle(hours.isOpen ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
     }
 }
 
@@ -133,7 +194,7 @@ struct RankBadge: View {
 #if DEBUG
 #Preview {
     NavigationStack {
-        PharmacyList(pharmacies: Pharmacy.samples.ranked(from: .helsinki))
+        PharmacyList(viewModel: .preview())
     }
 }
 #endif

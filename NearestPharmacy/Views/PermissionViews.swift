@@ -46,7 +46,7 @@ struct PermissionPrimerView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("Share your location to see the pharmacies around you, closest first. It is only used to search Apple Maps and is never stored.")
+            Text("Share your location to see the pharmacies around you, closest first. It is used to search Apple Maps, and an approximate position to look up opening hours from OpenStreetMap. It is never stored.")
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

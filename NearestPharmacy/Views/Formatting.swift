@@ -23,12 +23,63 @@ extension RankedPharmacy {
         return "Number \(rank), \(pharmacy.name), \(spokenDistanceText) away, about \(walk) on foot"
     }
 
+    /// The row's description with the open state added when it is known.
+    func accessibilityDescription(hours: HoursSummary?) -> String {
+        [accessibilityDescription, hours?.text].compactMap { $0 }.joined(separator: ", ")
+    }
+
     private var measuredDistance: Measurement<UnitLength> {
         Measurement(value: distance, unit: .meters)
     }
 
     private var walkingDuration: Duration {
         .seconds(walkingMinutes * 60)
+    }
+}
+
+/// A pharmacy's open state as one line of text.
+struct HoursSummary: Equatable {
+    let isOpen: Bool
+    /// "Open until 21:00", "Closed, opens tomorrow 08:00", "Open 24 hours".
+    let text: String
+}
+
+extension OpenStatus {
+    /// The wording matches the web app, so both read the same.
+    func summary(at now: Date, in timeZone: TimeZone) -> HoursSummary {
+        switch self {
+        case .open(until: nil):
+            HoursSummary(isOpen: true, text: "Open 24 hours")
+        case .open(until: let closes?):
+            HoursSummary(isOpen: true, text: "Open until \(Self.dayAndTime(closes, from: now, in: timeZone))")
+        case .closed(opens: nil):
+            HoursSummary(isOpen: false, text: "Closed")
+        case .closed(opens: let opens?):
+            HoursSummary(isOpen: false, text: "Closed, opens \(Self.dayAndTime(opens, from: now, in: timeZone))")
+        }
+    }
+
+    /// "21:00" today, "tomorrow 08:00", "Mon 08:00" further ahead; in the pharmacy's time zone.
+    private static func dayAndTime(_ date: Date, from now: Date, in timeZone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let day = calendar.startOfDay(for: date)
+        let daysAhead = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: day).day ?? 0
+        let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: timeZone))
+
+        switch daysAhead {
+        case ...0: return time
+        case 1 where date == day: return "midnight"
+        case 1: return "tomorrow \(time)"
+        default: return "\(date.formatted(Date.FormatStyle(timeZone: timeZone).weekday(.abbreviated))) \(time)"
+        }
+    }
+}
+
+extension PharmacyFinderViewModel {
+    /// The open state of `pharmacy` as text, or `nil` when its hours are not known.
+    func hoursSummary(for pharmacy: Pharmacy) -> HoursSummary? {
+        openStatus(for: pharmacy)?.summary(at: now, in: timeZone(for: pharmacy))
     }
 }
 

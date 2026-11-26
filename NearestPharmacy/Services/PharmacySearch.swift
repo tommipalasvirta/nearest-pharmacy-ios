@@ -85,7 +85,9 @@ extension Pharmacy {
             longitude: coordinate.longitude,
             address: Self.shortAddress(from: placemark.postalAddress),
             phoneNumber: mapItem.phoneNumber,
-            website: mapItem.url
+            website: mapItem.url,
+            placeID: nil,
+            timeZoneIdentifier: mapItem.timeZone?.identifier
         )
         if #available(iOS 18.0, *) {
             placeID = mapItem.identifier?.rawValue

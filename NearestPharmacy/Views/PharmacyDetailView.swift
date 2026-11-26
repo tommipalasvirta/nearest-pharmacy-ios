@@ -29,6 +29,11 @@ struct PharmacyDetailView: View {
                     travelSummary
                         .font(.subheadline)
                         .padding(.top, 6)
+                    if let hours = viewModel.hoursSummary(for: pharmacy) {
+                        Label(hours.text, systemImage: "clock")
+                            .font(.subheadline)
+                            .foregroundStyle(hours.isOpen ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                    }
                 }
                 .padding(.vertical, 4)
                 .accessibilityElement(children: .combine)
@@ -122,8 +127,14 @@ struct PharmacyDetailView: View {
         }
     }
 
+    /// With the filter on, the rank counts open pharmacies only, and the text says so.
     private var rankText: LocalizedStringKey {
-        item.rank == 1 ? "Closest to you" : "Number \(item.rank) by distance"
+        switch (item.rank, viewModel.isFilteringByOpenNow) {
+        case (1, false): "Closest to you"
+        case (1, true): "Closest open pharmacy"
+        case (_, false): "Number \(item.rank) by distance"
+        case (_, true): "Number \(item.rank) by distance of those open"
+        }
     }
 }
 

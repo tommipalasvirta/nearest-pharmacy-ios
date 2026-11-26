@@ -11,6 +11,16 @@ struct PharmacySheet: View {
                 .navigationTitle("Nearest pharmacy")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    if case .loaded = viewModel.phase {
+                        ToolbarItem(placement: .topBarLeading) {
+                            // Text rather than a symbol: a bare clock would not say what it filters.
+                            Toggle("Open now", isOn: Bindable(viewModel).showsOpenOnly)
+                                .toggleStyle(.button)
+                                // Offered once opening hours have loaded; see the note under the list.
+                                .disabled(!viewModel.canFilterByOpenNow)
+                                .accessibilityHint("Shows only the pharmacies that are open now")
+                        }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Refresh", systemImage: "arrow.clockwise") {
                             Task { await viewModel.refresh() }
@@ -31,8 +41,17 @@ struct PharmacySheet: View {
             ProgressStatus(text: "Finding your location…")
         case .searching:
             ProgressStatus(text: "Looking for pharmacies nearby…")
-        case .loaded(let pharmacies):
-            PharmacyList(pharmacies: pharmacies)
+        case .loaded where viewModel.visiblePharmacies.isEmpty:
+            // Only the filter can empty a loaded list.
+            Problem(
+                title: "No pharmacies open right now",
+                symbol: "moon.zzz",
+                message: "None of the pharmacies nearby with known opening hours is open at the moment.",
+                actionTitle: "Show all pharmacies",
+                action: { viewModel.showsOpenOnly = false }
+            )
+        case .loaded:
+            PharmacyList(viewModel: viewModel)
         case .empty:
             Problem(
                 title: "No pharmacies nearby",

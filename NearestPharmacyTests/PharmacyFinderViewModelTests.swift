@@ -1,4 +1,5 @@
 import CoreLocation
+import os
 import Testing
 @testable import NearestPharmacy
 
@@ -7,11 +8,20 @@ struct PharmacyFinderViewModelTests {
     private let location = MockLocationProvider()
     private let search = MockPharmacySearch()
     private let routes = MockRouteProvider()
+    private let openingHours = MockOpeningHours()
+    /// Noon on a Wednesday, until a test moves it.
+    private let clock = OSAllocatedUnfairLock(initialState: Fixture.wednesday(at: 12))
     private let radii = PharmacyFinderViewModel.searchRadii
 
     /// The view model reads the permission when it is created, so set up `location` first.
     private func makeViewModel() -> PharmacyFinderViewModel {
-        PharmacyFinderViewModel(location: location, search: search, routes: routes)
+        PharmacyFinderViewModel(
+            location: location,
+            search: search,
+            routes: routes,
+            hours: openingHours,
+            clock: { [clock] in clock.withLock { $0 } }
+        )
     }
 
     // MARK: - Ranking
@@ -222,6 +232,240 @@ struct PharmacyFinderViewModelTests {
 
         #expect(viewModel.routePhase == .idle)
         #expect(routes.requestedDestinations.isEmpty)
+    }
+
+    // MARK: - Opening hours
+
+    // Four pharmacies, nearest first, named after their state at noon on a Wednesday.
+    private static let closed = Fixture.pharmacy("Closed", metresNorth: 100)
+    private static let open = Fixture.pharmacy("Open", metresNorth: 200)
+    private static let alwaysOpen = Fixture.pharmacy("Round the clock", metresNorth: 300)
+    /// OpenStreetMap has no opening hours for this one.
+    private static let unlisted = Fixture.pharmacy("Unlisted", metresNorth: 400)
+
+    private static let mixedHours = OpeningHoursLookup(
+        records: [
+            Fixture.record(for: closed, hours: "Mo-Fr 14:00-20:00"),
+            Fixture.record(for: open, hours: "Mo-Fr 08:00-20:00"),
+            Fixture.record(for: alwaysOpen, hours: "24/7"),
+        ],
+        source: .live
+    )
+
+    /// Makes the search find the four pharmacies, and the opening-hours lookup answer with `result`.
+    private func findFourPharmacies(openingHours result: Result<OpeningHoursLookup, any Error>) {
+        search.handler = { _ in [Self.closed, Self.open, Self.alwaysOpen, Self.unlisted] }
+        openingHours.result = result
+    }
+
+    /// A view model that has found the four pharmacies and their opening hours.
+    private func makeViewModelWithMixedHours() async -> PharmacyFinderViewModel {
+        findFourPharmacies(openingHours: .success(Self.mixedHours))
+        let viewModel = makeViewModel()
+        await viewModel.start()
+        return viewModel
+    }
+
+    @Test func loadsOpeningHoursOnceTheResultsAreIn() async {
+        let viewModel = await makeViewModelWithMixedHours()
+
+        #expect(viewModel.hoursPhase == .loaded(.live))
+        #expect(viewModel.openStatus(for: Self.open) == .open(until: Fixture.wednesday(at: 20)))
+        #expect(viewModel.openStatus(for: Self.closed) == .closed(opens: Fixture.wednesday(at: 14)))
+        #expect(viewModel.openStatus(for: Self.alwaysOpen) == .open(until: nil))
+    }
+
+    @Test func knowsNothingAboutAPharmacyWithoutARecord() async {
+        let viewModel = await makeViewModelWithMixedHours()
+
+        #expect(viewModel.openStatus(for: Self.unlisted) == nil)
+        #expect(viewModel.unknownHoursCount == 1)
+    }
+
+    @Test func treatsHoursItCannotReadAsUnknown() async {
+        findFourPharmacies(openingHours: .success(OpeningHoursLookup(
+            records: [
+                Fixture.record(for: Self.open, hours: "Mo-Fr 08:00-20:00"),
+                Fixture.record(for: Self.closed, hours: "sunrise-sunset"),
+            ],
+            source: .live
+        )))
+        let viewModel = makeViewModel()
+
+        await viewModel.start()
+
+        #expect(viewModel.hoursPhase == .loaded(.live))
+        #expect(viewModel.openStatus(for: Self.closed) == nil)
+        #expect(viewModel.unknownHoursCount == 3)
+    }
+
+    @Test func looksUpOpeningHoursAsFarAsTheFurthestResult() async throws {
+        let viewModel = await makeViewModelWithMixedHours()
+
+        let furthest = try #require(viewModel.pharmacies.last)
+        #expect(furthest.pharmacy == Self.unlisted)
+        #expect(openingHours.requestedRadii == [furthest.distance])
+    }
+
+    @Test func readsOpeningHoursInThePharmacysOwnTimeZone() async {
+        // Noon in Helsinki is five in the morning in New York.
+        let abroad = Fixture.pharmacy("Abroad", metresNorth: 100, timeZone: "America/New_York")
+        search.handler = { _ in [abroad] }
+        openingHours.result = .success(OpeningHoursLookup(
+            records: [Fixture.record(for: abroad, hours: "Mo-Fr 08:00-20:00")],
+            source: .live
+        ))
+        let viewModel = makeViewModel()
+
+        await viewModel.start()
+
+        #expect(viewModel.openStatus(for: abroad)?.isOpen == false)
+    }
+
+    @Test func showsEveryPharmacyWhileTheFilterIsOff() async {
+        let viewModel = await makeViewModelWithMixedHours()
+
+        #expect(viewModel.canFilterByOpenNow)
+        #expect(!viewModel.isFilteringByOpenNow)
+        #expect(viewModel.visiblePharmacies == viewModel.pharmacies)
+    }
+
+    @Test func showsOnlyOpenPharmaciesWhenFiltering() async {
+        let viewModel = await makeViewModelWithMixedHours()
+
+        viewModel.showsOpenOnly = true
+
+        #expect(viewModel.isFilteringByOpenNow)
+        #expect(viewModel.visiblePharmacies.map(\.pharmacy) == [Self.open, Self.alwaysOpen])
+    }
+
+    @Test func numbersTheOpenPharmaciesFromOneNearestFirst() async {
+        let viewModel = await makeViewModelWithMixedHours()
+        let unfiltered = viewModel.pharmacies
+
+        viewModel.showsOpenOnly = true
+
+        let visible = viewModel.visiblePharmacies
+        #expect(visible.map(\.rank) == [1, 2])
+        #expect(visible.map(\.distance) == [unfiltered[1].distance, unfiltered[2].distance])
+        // The full list keeps its own numbering.
+        #expect(viewModel.pharmacies == unfiltered)
+    }
+
+    @Test func showsTheWholeListWhileOpeningHoursAreLoading() async {
+        findFourPharmacies(openingHours: .success(Self.mixedHours))
+        let viewModel = makeViewModel()
+        viewModel.showsOpenOnly = true
+        var hoursPhaseDuringLookup: PharmacyFinderViewModel.HoursPhase?
+        var visibleDuringLookup: [Pharmacy] = []
+        openingHours.whenRequested = {
+            hoursPhaseDuringLookup = viewModel.hoursPhase
+            visibleDuringLookup = viewModel.visiblePharmacies.map(\.pharmacy)
+        }
+
+        await viewModel.start()
+
+        #expect(hoursPhaseDuringLookup == .loading)
+        #expect(visibleDuringLookup == [Self.closed, Self.open, Self.alwaysOpen, Self.unlisted])
+        // Once the hours are in, the choice made earlier takes effect.
+        #expect(viewModel.visiblePharmacies.map(\.pharmacy) == [Self.open, Self.alwaysOpen])
+    }
+
+    @Test func doesNotOfferTheFilterBeforeASearch() {
+        let viewModel = makeViewModel()
+
+        viewModel.showsOpenOnly = true
+
+        #expect(viewModel.hoursPhase == .idle)
+        #expect(!viewModel.canFilterByOpenNow)
+        #expect(!viewModel.isFilteringByOpenNow)
+    }
+
+    @Test func keepsTheListWhenOpeningHoursCannotBeLoaded() async {
+        findFourPharmacies(openingHours: .failure(TestError()))
+        let viewModel = makeViewModel()
+        viewModel.showsOpenOnly = true
+
+        await viewModel.start()
+
+        #expect(viewModel.hoursPhase == .unavailable)
+        #expect(!viewModel.canFilterByOpenNow)
+        #expect(!viewModel.isFilteringByOpenNow)
+        #expect(viewModel.pharmacies.count == 4)
+        #expect(viewModel.visiblePharmacies == viewModel.pharmacies)
+    }
+
+    @Test func reportsOpeningHoursUnavailableWhenNoRecordIsNearAResult() async {
+        let elsewhere = Fixture.pharmacy("Elsewhere", metresNorth: 5_000)
+        findFourPharmacies(openingHours: .success(OpeningHoursLookup(
+            records: [Fixture.record(for: elsewhere, hours: "24/7")],
+            source: .live
+        )))
+        let viewModel = makeViewModel()
+
+        await viewModel.start()
+
+        #expect(viewModel.hoursPhase == .unavailable)
+        #expect(viewModel.unknownHoursCount == 4)
+    }
+
+    @Test func reportsOpeningHoursUnavailableWhenNoneCanBeRead() async {
+        findFourPharmacies(openingHours: .success(OpeningHoursLookup(
+            records: [Fixture.record(for: Self.open, hours: "sunrise-sunset")],
+            source: .live
+        )))
+        let viewModel = makeViewModel()
+
+        await viewModel.start()
+
+        #expect(viewModel.hoursPhase == .unavailable)
+    }
+
+    @Test func passesOnThatOpeningHoursCameFromTheSnapshot() async {
+        let snapshot = OpeningHoursLookup.Source.snapshot(fetched: "2026-11-26")
+        findFourPharmacies(openingHours: .success(OpeningHoursLookup(records: Self.mixedHours.records, source: snapshot)))
+        let viewModel = makeViewModel()
+
+        await viewModel.start()
+
+        #expect(viewModel.hoursPhase == .loaded(snapshot))
+    }
+
+    @Test func keepsTheFilterAndLoadsHoursAgainWhenSearchingAgain() async {
+        let viewModel = await makeViewModelWithMixedHours()
+        viewModel.showsOpenOnly = true
+
+        await viewModel.refresh()
+
+        #expect(viewModel.showsOpenOnly)
+        #expect(openingHours.requestedRadii.count == 2)
+        #expect(viewModel.hoursPhase == .loaded(.live))
+        #expect(viewModel.visiblePharmacies.map(\.pharmacy) == [Self.open, Self.alwaysOpen])
+    }
+
+    @Test func dropsOpeningHoursWhenTheNextSearchFails() async {
+        let viewModel = await makeViewModelWithMixedHours()
+
+        search.handler = { _ in throw TestError() }
+        await viewModel.refresh()
+
+        #expect(viewModel.hoursPhase == .idle)
+        #expect(viewModel.openStatus(for: Self.open) == nil)
+    }
+
+    @Test func followsTheClockOnceItIsUpdated() async {
+        let viewModel = await makeViewModelWithMixedHours()
+        viewModel.showsOpenOnly = true
+
+        // The pharmacy that is open until 20:00 has closed; the one that opened at 14:00 has too.
+        clock.withLock { $0 = Fixture.wednesday(at: 21) }
+        #expect(viewModel.openStatus(for: Self.open)?.isOpen == true, "The time only moves when the clock is updated")
+
+        viewModel.updateClock()
+
+        #expect(viewModel.now == Fixture.wednesday(at: 21))
+        #expect(viewModel.openStatus(for: Self.open)?.isOpen == false)
+        #expect(viewModel.visiblePharmacies.map(\.pharmacy) == [Self.alwaysOpen])
     }
 
     // MARK: - Permission

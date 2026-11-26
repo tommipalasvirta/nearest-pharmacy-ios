@@ -14,6 +14,8 @@ struct Pharmacy: Identifiable, Hashable, Sendable {
     /// Apple Maps' identifier for the place, used to show Apple's own place card.
     /// Only available from iOS 18.
     var placeID: String?
+    /// The time zone the pharmacy is in, which its opening hours are written in.
+    var timeZoneIdentifier: String?
 
     var coordinate: CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: latitude, longitude: longitude)

@@ -1,7 +1,7 @@
 import CoreLocation
 import Observation
 
-/// Drives the whole app: permission, locating, searching and ranking.
+/// Drives the whole app: permission, locating, searching, ranking and the "open now" filter.
 ///
 /// Every screen is a rendering of `phase`, so a state cannot be forgotten in the UI.
 @MainActor
@@ -38,6 +38,15 @@ final class PharmacyFinderViewModel {
         case unavailable
     }
 
+    /// Opening hours for the current results. They arrive after the list is on screen.
+    enum HoursPhase: Equatable {
+        case idle
+        case loading
+        case loaded(OpeningHoursLookup.Source)
+        /// The lookup failed, or no result could be matched to opening hours.
+        case unavailable
+    }
+
     /// Search radii in metres, tried in order until there are `enoughResults`.
     /// A city centre is answered by the first small search; a rural area still finds something.
     static let searchRadii: [CLLocationDistance] = [1_500, 5_000, 15_000, 50_000]
@@ -47,25 +56,83 @@ final class PharmacyFinderViewModel {
     /// The position the current results are ranked from.
     private(set) var userLocation: CLLocation?
     private(set) var routePhase: RoutePhase = .idle
+    private(set) var hoursPhase: HoursPhase = .idle
+    /// The user's choice to see only pharmacies that are open. It takes effect once opening
+    /// hours are known, and is kept across searches.
+    var showsOpenOnly = false
+    /// The moment opening hours are evaluated at. Stored, so the list and the map agree.
+    private(set) var now: Date
 
     private let location: any LocationProviding
     private let search: any PharmacySearching
     private let routes: any RouteProviding
+    private let hours: any OpeningHoursProviding
+    private let clock: @Sendable () -> Date
+    /// Parsed opening hours of the pharmacies that could be matched to a record.
+    private var schedules: [Pharmacy.ID: OpeningHours] = [:]
     /// The pharmacy the newest route request is for, so a slower, older one is ignored.
     private var routeDestination: Pharmacy.ID?
     /// Identifies the newest refresh, so a slower, older one cannot overwrite its result.
     private var refreshID = 0
 
-    init(location: any LocationProviding, search: any PharmacySearching, routes: any RouteProviding) {
+    init(
+        location: any LocationProviding,
+        search: any PharmacySearching,
+        routes: any RouteProviding,
+        hours: any OpeningHoursProviding,
+        clock: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.location = location
         self.search = search
         self.routes = routes
+        self.hours = hours
+        self.clock = clock
+        self.now = clock()
         self.phase = Self.blockedPhase(for: location.authorization) ?? .locating
     }
 
     /// The ranked pharmacies, or an empty array in every phase but `loaded`.
     var pharmacies: [RankedPharmacy] {
         if case .loaded(let pharmacies) = phase { pharmacies } else { [] }
+    }
+
+    /// What the list and the map show: every pharmacy, or with the filter on only those
+    /// open now, numbered again from 1 so the nearest open pharmacy comes first.
+    var visiblePharmacies: [RankedPharmacy] {
+        guard isFilteringByOpenNow else { return pharmacies }
+        return pharmacies
+            .filter { openStatus(for: $0.pharmacy)?.isOpen == true }
+            .enumerated()
+            .map { RankedPharmacy(rank: $0.offset + 1, pharmacy: $0.element.pharmacy, distance: $0.element.distance) }
+    }
+
+    /// The filter needs opening hours, so it is offered only once they have loaded.
+    var canFilterByOpenNow: Bool {
+        if case .loaded = hoursPhase { true } else { false }
+    }
+
+    var isFilteringByOpenNow: Bool {
+        showsOpenOnly && canFilterByOpenNow
+    }
+
+    /// How many results have no known opening hours. The filter hides these.
+    var unknownHoursCount: Int {
+        pharmacies.filter { schedules[$0.id] == nil }.count
+    }
+
+    /// Whether `pharmacy` is open at `now`, or `nil` when its hours are not known.
+    func openStatus(for pharmacy: Pharmacy) -> OpenStatus? {
+        schedules[pharmacy.id]?.status(at: now, in: timeZone(for: pharmacy))
+    }
+
+    /// Opening hours are local times, so they are read in the pharmacy's time zone.
+    func timeZone(for pharmacy: Pharmacy) -> TimeZone {
+        pharmacy.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? .current
+    }
+
+    /// Call regularly while results are on screen, so "open now" follows the time.
+    func updateClock() {
+        now = clock()
     }
 
     var isWorking: Bool {
@@ -85,6 +152,7 @@ final class PharmacyFinderViewModel {
 
     /// Call when the app becomes active again: the user may have changed the permission in Settings.
     func authorizationMayHaveChanged() async {
+        updateClock()
         if let blocked = Self.blockedPhase(for: location.authorization) {
             phase = blocked
         } else if isBlockedOnPermission {
@@ -104,8 +172,11 @@ final class PharmacyFinderViewModel {
         refreshID += 1
         let id = refreshID
         phase = .locating
-        // A route belongs to the results it was planned from.
+        // A route and opening hours belong to the results they were loaded for.
         clearRoute()
+        schedules = [:]
+        hoursPhase = .idle
+        updateClock()
 
         let origin: CLLocation
         do {
@@ -125,9 +196,30 @@ final class PharmacyFinderViewModel {
             let ranked = try await pharmaciesWidening(around: origin).ranked(from: origin)
             guard id == refreshID else { return }
             phase = ranked.isEmpty ? .empty : .loaded(ranked)
+            // The list is on screen now; its opening hours follow when they arrive.
+            await loadOpeningHours(for: ranked, around: origin, refresh: id)
         } catch {
             guard id == refreshID else { return }
             phase = .failed(.searchFailed)
+        }
+    }
+
+    /// Looks up opening hours for the area the results cover and matches them to the results.
+    /// A failure only means the filter is not offered; the list is unaffected.
+    private func loadOpeningHours(for pharmacies: [RankedPharmacy], around origin: CLLocation, refresh id: Int) async {
+        guard let furthest = pharmacies.last else { return }
+
+        hoursPhase = .loading
+        do {
+            let lookup = try await hours.openingHours(near: origin, radius: furthest.distance)
+            guard id == refreshID else { return }
+            schedules = lookup.records
+                .matched(to: pharmacies.map(\.pharmacy))
+                .compactMapValues { OpeningHours(osm: $0.hours) }
+            hoursPhase = schedules.isEmpty ? .unavailable : .loaded(lookup.source)
+        } catch {
+            guard id == refreshID else { return }
+            hoursPhase = .unavailable
         }
     }
 

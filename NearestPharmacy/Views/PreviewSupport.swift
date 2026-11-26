@@ -75,14 +75,32 @@ struct PreviewRoutes: RouteProviding {
     }
 }
 
+/// Opening hours for the sample pharmacies; the last one has none, like some real ones.
+struct PreviewHours: OpeningHoursProviding {
+    /// Every pharmacy closed all week, to show what the filter does when nothing is open.
+    var allClosed = false
+
+    func openingHours(near location: CLLocation, radius: CLLocationDistance) async throws -> OpeningHoursLookup {
+        let hours = allClosed ? ["Mo-Su off", "Mo-Su off", "Mo-Su off"] : ["24/7", "Mo-Fr 09:00-12:00", "Mo-Su 07:00-23:00"]
+        let records = zip(Pharmacy.samples, hours).map { pharmacy, hours in
+            OpeningHoursRecord(name: pharmacy.name, latitude: pharmacy.latitude, longitude: pharmacy.longitude, hours: hours)
+        }
+        return OpeningHoursLookup(records: records, source: .live)
+    }
+}
+
 struct PreviewFailure: Error {}
 
 extension PharmacyFinderViewModel {
     static func preview(
         location: PreviewLocation = PreviewLocation(),
-        search: PreviewSearch = PreviewSearch()
+        search: PreviewSearch = PreviewSearch(),
+        hours: PreviewHours = PreviewHours(),
+        showsOpenOnly: Bool = false
     ) -> PharmacyFinderViewModel {
-        PharmacyFinderViewModel(location: location, search: search, routes: PreviewRoutes())
+        let viewModel = PharmacyFinderViewModel(location: location, search: search, routes: PreviewRoutes(), hours: hours)
+        viewModel.showsOpenOnly = showsOpenOnly
+        return viewModel
     }
 
     /// The view model for `-demoState <name>`, which puts the app in one state with sample data.
@@ -91,6 +109,7 @@ extension PharmacyFinderViewModel {
         switch name {
         case "results": .preview()
         case "empty": .preview(search: PreviewSearch(behaviour: .finds([])))
+        case "noneOpen": .preview(hours: PreviewHours(allClosed: true), showsOpenOnly: true)
         case "searchFailed": .preview(search: PreviewSearch(behaviour: .fails))
         case "locationFailed": .preview(location: PreviewLocation(behaviour: .fails))
         case "locating": .preview(location: PreviewLocation(behaviour: .neverFinishes))

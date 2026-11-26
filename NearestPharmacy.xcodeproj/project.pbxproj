@@ -337,7 +337,7 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Nearest pharmacy";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Your location is used to find the pharmacies closest to you. It is only sent to Apple Maps to run the search and is never stored.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Your location is used to find the pharmacies closest to you. It is sent to Apple Maps to run the search, and an approximate position to OpenStreetMap for opening hours. It is never stored.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -365,7 +365,7 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Nearest pharmacy";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Your location is used to find the pharmacies closest to you. It is only sent to Apple Maps to run the search and is never stored.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Your location is used to find the pharmacies closest to you. It is sent to Apple Maps to run the search, and an approximate position to OpenStreetMap for opening hours. It is never stored.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;

@@ -21,7 +21,7 @@ struct NearestPharmacyApp: App {
         return PharmacyFinderViewModel(
             location: LocationService(),
             search: MapKitPharmacySearch(),
-            routes: MapKitRouteProvider()
+            routes: MapKitRouteProvider(), hours: OpenStreetMapOpeningHours()
         )
     }
 }

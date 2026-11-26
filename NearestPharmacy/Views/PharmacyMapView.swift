@@ -25,7 +25,7 @@ struct PharmacyMapView: View {
                         .stroke(Color(.accent), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
                 }
 
-                ForEach(viewModel.pharmacies) { item in
+                ForEach(viewModel.visiblePharmacies) { item in
                     // The monogram is the rank, so a marker and its list row carry the same number.
                     // MapKit draws it in white, so the tint stays the darker green in dark mode too.
                     Marker(item.pharmacy.name, monogram: Text(item.rank.formatted()), coordinate: item.pharmacy.coordinate)
@@ -62,6 +62,17 @@ struct PharmacyMapView: View {
                 showOverview()
             }
         }
+        .onChange(of: viewModel.isFilteringByOpenNow) {
+            // The filter changes which pharmacies are the nearest ones.
+            showOverview()
+        }
+        .task {
+            // Keeps "open now" in step with the time while the results stay on screen.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                viewModel.updateClock()
+            }
+        }
         .onChange(of: viewModel.routePhase) {
             if case .ready(let route) = viewModel.routePhase {
                 show(route)
@@ -73,14 +84,14 @@ struct PharmacyMapView: View {
     private var selection: Binding<RankedPharmacy.ID?> {
         Binding(
             get: { path.last?.id },
-            set: { id in path = viewModel.pharmacies.filter { $0.id == id } }
+            set: { id in path = viewModel.visiblePharmacies.filter { $0.id == id } }
         )
     }
 
     /// Frames the user together with the nearest few pharmacies.
     private func showOverview() {
         guard let user = viewModel.userLocation?.coordinate else { return }
-        let nearest = viewModel.pharmacies.prefix(5).map(\.pharmacy.coordinate)
+        let nearest = viewModel.visiblePharmacies.prefix(5).map(\.pharmacy.coordinate)
 
         withAnimation {
             if nearest.isEmpty {

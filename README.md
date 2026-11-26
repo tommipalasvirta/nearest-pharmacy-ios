@@ -1,0 +1,156 @@
+# Nearest pharmacy (iOS)
+
+A SwiftUI app that finds the pharmacy closest to you. It asks for your location, searches
+Apple Maps, and shows the pharmacies around you ranked by distance: numbered markers on a
+map, and a list in a sheet with the nearest one on top.
+
+The web version is in [nearest-pharmacy-web](https://github.com/tommipalasvirta/nearest-pharmacy-web).
+
+| Ranked results | Details | Dark mode |
+| --- | --- | --- |
+| ![Map of central Helsinki with numbered pharmacy markers above a list that starts with the nearest pharmacy](docs/screenshot-light.png) | ![Details of the nearest pharmacy with directions and call actions](docs/screenshot-detail.png) | ![The results screen in dark mode](docs/screenshot-dark.png) |
+
+## Run it
+
+The app targets iOS 17 and has no packages, accounts or API keys. It was built with Xcode
+26.3 and tested on the iOS 26.3 and iOS 18.6 simulators. The project format and Swift 6
+language mode need Xcode 16 at minimum; Xcode versions older than 26.3 are untested.
+
+```sh
+git clone https://github.com/tommipalasvirta/nearest-pharmacy-ios.git
+cd nearest-pharmacy-ios
+open NearestPharmacy.xcodeproj
+```
+
+1. Choose the **NearestPharmacy** scheme and any iPhone simulator.
+2. Press **Run** (⌘R).
+3. Give the simulator a location (see below).
+4. In the app, tap **Use my location**, then **Allow While Using App**.
+
+### Set a simulated location
+
+A simulator has no position of its own. Pick one of:
+
+- In the Simulator menu: **Features > Location > Custom Location…**, then enter latitude
+  `60.1699` and longitude `24.9384` (Helsinki Central Station).
+- From a terminal: `xcrun simctl location booted set 60.1699,24.9384`
+
+The shared scheme also names `Helsinki.gpx` as its default location (Edit Scheme > Run >
+Options), so a run started from Xcode should already be in Helsinki.
+
+If the app says "Couldn't find your location", no location is set. Set one and tap
+**Try again**.
+
+To run on a device, select your team under Signing & Capabilities first.
+
+### Run the tests
+
+Press ⌘U in Xcode, or:
+
+```sh
+xcodebuild test -project NearestPharmacy.xcodeproj -scheme NearestPharmacy \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+```
+
+Use the name of a simulator you have installed (`xcrun simctl list devices available`).
+
+## How it works
+
+1. **Where you are.** `CLLocationManager` with when-in-use permission, wrapped in
+   `LocationService`. The app asks for a single position fix each time it searches.
+2. **What is nearby.** Apple Maps, through MapKit (details under [Data source](#data-source)).
+   The search radius starts at 1.5 km and widens to 5, 15 and 50 km until there are at
+   least five results, the same steps the web app uses.
+3. **Ranking.** `CLLocation.distance(from:)` from your position, nearest first. The rank is
+   the number on the map marker and in the list.
+
+The nearest pharmacy is shown first with its distance and a rough walking time. Selecting a
+marker or a row opens that pharmacy, with directions in Apple Maps, a call link and its
+website.
+
+### States
+
+Every state has its own screen, all driven by one enum in `PharmacyFinderViewModel`.
+
+| State | What you see | How to get there |
+| --- | --- | --- |
+| Permission not asked | An explanation and a **Use my location** button | First launch |
+| Permission denied | "Location access is off" with a link to Settings | Tap **Don't Allow** |
+| Permission restricted | The same, worded for a managed device | Screen Time or a management profile |
+| Locating, searching | A spinner in the sheet | Briefly on every search |
+| Results | The ranked list and markers | A location with pharmacies in range |
+| No results | "No pharmacies nearby" with **Search again** | A location more than 50 km from any pharmacy |
+| Location or search failed | What went wrong with **Try again** | No simulated location, or no network |
+
+Some of these are awkward to reproduce, so debug builds accept a launch argument that
+shows a state with sample data. In Xcode: Edit Scheme > Run > Arguments, then add for
+example `-demoState searchFailed`. The names are `needsPermission`, `denied`, `restricted`,
+`locating`, `searching`, `results`, `empty`, `locationFailed` and `searchFailed`.
+
+## Data source
+
+Pharmacies come from **Apple Maps through MapKit**. It needs no key or account, adds no
+dependency, returns a phone number and website for most places, and hands off to Apple
+Maps for directions.
+
+One MapKit request was not enough, so the app runs two and merges them:
+
+- `MKLocalPointsOfInterestRequest` filtered to the pharmacy category returns the places
+  closest to you, but only reaches 2 km.
+- `MKLocalSearch` with a text query reaches much further, but returned no more than 25
+  places, in relevance order. Around Times Square it left out a pharmacy 72 m away that the
+  category request found.
+
+Apple Maps also lets any business list itself as a pharmacy. In central Helsinki, London
+and New York the category included listings that plainly were not pharmacies. Almost none
+of those had a phone number, while nearly every real pharmacy did, so the app drops results
+without one. It is a heuristic, and its limits are listed below.
+
+The search sits behind a `PharmacySearching` protocol, so another source could replace
+MapKit without changes to the view model or the UI. The web app uses OpenStreetMap, which
+is stricter about what counts as a pharmacy and has opening hours.
+
+## Tradeoffs
+
+- **System components over custom ones.** The map uses MapKit markers with the rank as
+  their monogram, the list is a standard sheet with detents, and empty states use
+  `ContentUnavailableView`. This gives Dynamic Type, VoiceOver, dark mode and the iOS 26
+  look for free, at the cost of less control over the marker design.
+- **One position fix per search, not live tracking.** It is simpler and uses less battery.
+  The refresh button searches again from where you are now.
+- **Straight-line distance.** Ranking by walking route would need a directions request per
+  pharmacy. The walking time is an estimate at 4.8 km/h and reads as "about".
+- **Swift 6 language mode.** Strict concurrency checking is on; the services and the view
+  model are main-actor types and the model values are `Sendable`.
+- **No Info.plist file.** The location usage description is the build setting
+  `INFOPLIST_KEY_NSLocationWhenInUseUsageDescription`, and Xcode generates the plist.
+
+## Known limitations
+
+- A few businesses that are not dispensing pharmacies but have a phone number still appear,
+  such as a pharmaceutical company's office. A real pharmacy listed without a phone number
+  is left out.
+- No opening hours. MapKit does not provide them.
+- Results stop at 50 km and at what the two searches return.
+- The call link does nothing in the Simulator, which has no Phone app.
+- iPhone only, portrait only, English only.
+- The MapKit calls themselves are not unit tested, since they need the network. The
+  filtering of their results is.
+
+## Project layout
+
+```
+NearestPharmacy/
+  NearestPharmacyApp.swift        App entry point
+  Models/Pharmacy.swift           Pharmacy, RankedPharmacy and the ranking
+  Services/LocationService.swift  CLLocationManager as an observable async service
+  Services/PharmacySearch.swift   The search protocol and the MapKit implementation
+  ViewModels/                     PharmacyFinderViewModel: the state machine
+  Views/                          Map, sheet, list, detail and permission screens
+NearestPharmacyTests/             Swift Testing tests with mock services
+Helsinki.gpx                      Simulated location for the scheme
+```
+
+## License
+
+[MIT](LICENSE)

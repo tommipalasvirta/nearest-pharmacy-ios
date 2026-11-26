@@ -26,8 +26,8 @@ The web version is in [nearest-pharmacy-web](https://github.com/tommipalasvirta/
 
 The app targets iOS 17 and has no packages, accounts or API keys. It was built with Xcode
 26.3 and tested on the iOS 26.3 simulator; an earlier build, before directions and opening
-hours were added, also ran on iOS 18.6. The project format and Swift 6
-language mode need Xcode 16 at minimum; Xcode versions older than 26.3 are untested.
+hours were added, also ran on iOS 18.6. The project format and Swift 6 language mode need
+Xcode 16 at minimum; Xcode versions older than 26.3 are untested.
 
 ```sh
 git clone https://github.com/tommipalasvirta/nearest-pharmacy-ios.git
@@ -76,11 +76,9 @@ Use the name of a simulator you have installed (`xcrun simctl list devices avail
    least five results, the same steps the web app uses.
 3. **Ranking.** `CLLocation.distance(from:)` from your position, nearest first. The rank is
    the number on the map marker and in the list.
-
 4. **Directions.** Selecting a marker or a row opens that pharmacy and plans a route with
    `MKDirections`: on foot up to 3 km, by car beyond that. The route is drawn on the map,
    and the detail shows its real travel time, its length and the steps.
-
 5. **Open now.** Once the list is on screen, the app adds opening hours for the same area
    from OpenStreetMap (details under [Opening hours](#opening-hours)). Rows then read
    "Open until 21:00" or "Closed, opens tomorrow 08:00", and the **Open now** button keeps
@@ -107,6 +105,7 @@ Every state has its own screen, all driven by one enum in `PharmacyFinderViewMod
 | Locating, searching | A spinner in the sheet | Briefly on every search |
 | Results | The ranked list and markers | A location with pharmacies in range |
 | No results | "No pharmacies nearby" with **Search again** | A location more than 50 km from any pharmacy |
+| Nothing open | "No pharmacies open right now" with **Show all pharmacies** | **Open now** when every pharmacy with known hours is closed |
 | Location or search failed | What went wrong with **Try again** | No simulated location, or no network |
 
 Some of these are awkward to reproduce, so debug builds accept a launch argument that
@@ -136,8 +135,7 @@ without one. It is a heuristic, and its limits are listed below.
 
 The search and the directions each sit behind a protocol (`PharmacySearching`,
 `RouteProviding`), so another source could replace MapKit without changes to the view model
-or the UI. The web app uses OpenStreetMap, which
-is stricter about what counts as a pharmacy.
+or the UI. The web app uses OpenStreetMap, which is stricter about what counts as a pharmacy.
 
 ### Opening hours
 
@@ -152,8 +150,7 @@ hours; Apple only shows those inside its own place card. So the hours come from
   differently. A record is matched when it is within 100 m and shares a distinctive word of
   the name, or is within 30 m; each record is used once. Words count as shared when their
   first five letters agree, since Finnish names change their ending ("Hietalahti Pharmacy"
-  and "Hietalahden apteekki"). A pharmacy without a match shows
-  no hours rather than a guess.
+  and "Hietalahden apteekki"). A pharmacy without a match shows no hours rather than a guess.
 - **Parsing.** `OpeningHours` reads the part of the `opening_hours` syntax pharmacies use:
   weekday rules, several time ranges, hours past midnight, `off` and `24/7`. Anything else
   counts as unknown. The web app uses the `opening_hours` npm package for this; a small
@@ -239,29 +236,29 @@ with Claude Code, Anthropic's coding agent: I set the requirements and made the 
 calls (in-app directions, the Google Maps hand-off, the "open now" filter and its saved
 Helsinki data), and the agent wrote the code, ran the builds and tests, and drove the
 Simulator to check each state. A separate agent then reviewed the result without seeing how
-it was built; its findings are the two `fix:` commits at the end of the history. The
-commits carry the agent's co-author trailer.
+it was built; its findings are the last two `fix:` commits in the history. The commits
+carry the agent's co-author trailer.
 
 ## Project layout
 
 ```
 NearestPharmacy/
-  NearestPharmacyApp.swift        App entry point
-  Models/Pharmacy.swift           Pharmacy, RankedPharmacy and the ranking
-  Models/PharmacyLinks.swift      Google Maps and phone links for a pharmacy
-  Models/Route.swift              A planned route: path, steps, time and length
-  Models/OpeningHours.swift       Parser for OpenStreetMap opening hours, and open status
-  Services/LocationService.swift  CLLocationManager as an observable async service
-  Services/PharmacySearch.swift   The search protocol and the MapKit implementation
-  Services/RouteProvider.swift    The route protocol and the MKDirections implementation
-  Services/OpeningHoursService.swift  Opening hours from OpenStreetMap, live and saved
-  Resources/HelsinkiPharmacies.overpass.json  Raw saved OpenStreetMap answer for the Helsinki area
-  ViewModels/                     PharmacyFinderViewModel: the state machine
-  Views/                          Map, sheet, list, detail and permission screens
-  Previews/PreviewSupport.swift   Stand-in services for previews and `-demoState` (debug only)
-NearestPharmacyTests/             Swift Testing tests with mock services
-Helsinki.gpx                      Simulated location for the scheme
-Info.plist                        The one key that build settings cannot express
+  NearestPharmacyApp.swift                    App entry point
+  Models/Pharmacy.swift                       Pharmacy, RankedPharmacy and the ranking
+  Models/PharmacyLinks.swift                  Google Maps and phone links for a pharmacy
+  Models/Route.swift                          A planned route: path, steps, time and length
+  Models/OpeningHours.swift                   Parser for OpenStreetMap opening hours, and open status
+  Services/LocationService.swift              CLLocationManager as an observable async service
+  Services/PharmacySearch.swift               The search protocol and the MapKit implementation
+  Services/RouteProvider.swift                The route protocol and the MKDirections implementation
+  Services/OpeningHoursService.swift          Opening hours from OpenStreetMap, live and saved
+  Resources/HelsinkiPharmacies.overpass.json  Raw saved OpenStreetMap answer for Helsinki
+  ViewModels/                                 PharmacyFinderViewModel: the state machine
+  Views/                                      Map, sheet, list, detail and permission screens
+  Previews/PreviewSupport.swift               Stand-in services for previews and -demoState (debug only)
+NearestPharmacyTests/                         Swift Testing tests with mock services
+Helsinki.gpx                                  Simulated location for the scheme
+Info.plist                                    The one key that build settings cannot express
 ```
 
 ## License

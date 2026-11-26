@@ -8,9 +8,19 @@ and **Open now** leaves only the open ones.
 
 The web version is in [nearest-pharmacy-web](https://github.com/tommipalasvirta/nearest-pharmacy-web).
 
-| Ranked results | Route to a pharmacy | Open now, dark mode |
-| --- | --- | --- |
-| ![Map of central Helsinki with numbered pharmacy markers above a list that starts with the nearest pharmacy](docs/screenshot-light.png) | ![A walking route drawn on the map to a selected pharmacy, with its travel time, distance and closing time](docs/screenshot-detail.png) | ![The results in dark mode with the Open now filter on, showing the two pharmacies that are open](docs/screenshot-dark.png) |
+<!-- HTML rather than a Markdown table, so the three screenshots render at one size. -->
+<table>
+  <tr>
+    <th>Ranked results</th>
+    <th>Route to a pharmacy</th>
+    <th>Open now, dark mode</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshot-light.png" width="250" alt="Map of central Helsinki with numbered pharmacy markers above a list that starts with the nearest pharmacy"></td>
+    <td><img src="docs/screenshot-detail.png" width="250" alt="A walking route drawn on the map to a selected pharmacy, with its travel time, distance and closing time"></td>
+    <td><img src="docs/screenshot-dark.png" width="250" alt="The results in dark mode with the Open now filter on, showing the two pharmacies that are open"></td>
+  </tr>
+</table>
 
 ## Run it
 
@@ -221,6 +231,16 @@ Open Database License.
 - iPhone only, portrait only, English only.
 - The MapKit calls themselves are not unit tested, since they need the network. The
   filtering of their results is.
+
+## How it was built
+
+The role is agentic development, and the app was built that way. I worked through the brief
+with Claude Code, Anthropic's coding agent: I set the requirements and made the product
+calls (in-app directions, the Google Maps hand-off, the "open now" filter and its saved
+Helsinki data), and the agent wrote the code, ran the builds and tests, and drove the
+Simulator to check each state. A separate agent then reviewed the result without seeing how
+it was built; its findings are the two `fix:` commits at the end of the history. The
+commits carry the agent's co-author trailer.
 
 ## Project layout
 

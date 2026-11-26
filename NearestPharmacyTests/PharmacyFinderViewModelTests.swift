@@ -327,6 +327,29 @@ struct RouteTests {
 }
 
 struct RankedPharmacyTests {
+    private func ranked(distance: CLLocationDistance) -> RankedPharmacy {
+        let pharmacy = Pharmacy(id: "Any", name: "Any", latitude: 60.1699, longitude: 24.9384)
+        return RankedPharmacy(rank: 1, pharmacy: pharmacy, distance: distance)
+    }
+
+    @Test func opensWalkingDirectionsInTheGoogleMapsApp() {
+        let url = ranked(distance: 500).googleMapsAppURL
+
+        #expect(url?.absoluteString == "comgooglemaps://?saddr=&daddr=60.1699,24.9384&directionsmode=walking")
+    }
+
+    @Test func opensDrivingDirectionsInTheGoogleMapsAppWhenFar() {
+        let url = ranked(distance: 12_000).googleMapsAppURL
+
+        #expect(url?.absoluteString == "comgooglemaps://?saddr=&daddr=60.1699,24.9384&directionsmode=driving")
+    }
+
+    @Test func fallsBackToTheSameDirectionsOnTheGoogleMapsWebsite() {
+        let url = ranked(distance: 500).googleMapsWebURL
+
+        #expect(url?.absoluteString == "https://www.google.com/maps/dir/?api=1&destination=60.1699%2C24.9384&travelmode=walking")
+    }
+
     /// 80 m per minute, rounded to the nearest minute and never less than one.
     @Test(arguments: [(0, 1), (30, 1), (119, 1), (120, 2), (400, 5), (1_000, 13)])
     func estimatesWalkingTime(metres: Int, minutes: Int) {

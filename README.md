@@ -2,13 +2,14 @@
 
 A SwiftUI app that finds the pharmacy closest to you. It asks for your location, searches
 Apple Maps, and shows the pharmacies around you ranked by distance: numbered markers on a
-map, and a list in a sheet with the nearest one on top.
+map, and a list in a sheet with the nearest one on top. Open a pharmacy to see the walking
+route to it on the map, with step-by-step directions.
 
 The web version is in [nearest-pharmacy-web](https://github.com/tommipalasvirta/nearest-pharmacy-web).
 
 | Ranked results | Details | Dark mode |
 | --- | --- | --- |
-| ![Map of central Helsinki with numbered pharmacy markers above a list that starts with the nearest pharmacy](docs/screenshot-light.png) | ![Details of the nearest pharmacy with directions and call actions](docs/screenshot-detail.png) | ![The results screen in dark mode](docs/screenshot-dark.png) |
+| ![Map of central Helsinki with numbered pharmacy markers above a list that starts with the nearest pharmacy](docs/screenshot-light.png) | ![A walking route drawn on the map to a selected pharmacy, with its travel time and distance](docs/screenshot-detail.png) | ![The results screen in dark mode](docs/screenshot-dark.png) |
 
 ## Run it
 
@@ -64,9 +65,14 @@ Use the name of a simulator you have installed (`xcrun simctl list devices avail
 3. **Ranking.** `CLLocation.distance(from:)` from your position, nearest first. The rank is
    the number on the map marker and in the list.
 
-The nearest pharmacy is shown first with its distance and a rough walking time. Selecting a
-marker or a row opens that pharmacy, with directions in Apple Maps, a call link and its
-website.
+4. **Directions.** Selecting a marker or a row opens that pharmacy and plans a route with
+   `MKDirections`: on foot up to 3 km, by car beyond that. The route is drawn on the map,
+   and the detail shows its real travel time, its length and the steps.
+
+The nearest pharmacy is shown first with its distance and a rough walking time. A pharmacy's
+detail also has **Open in Apple Maps**, **Open in Google Maps**, a call link and its website.
+Google Maps opens in its app through the `comgooglemaps://` scheme; if the app is not
+installed, the same directions open on the Google Maps website instead.
 
 ### States
 
@@ -106,8 +112,9 @@ and New York the category included listings that plainly were not pharmacies. Al
 of those had a phone number, while nearly every real pharmacy did, so the app drops results
 without one. It is a heuristic, and its limits are listed below.
 
-The search sits behind a `PharmacySearching` protocol, so another source could replace
-MapKit without changes to the view model or the UI. The web app uses OpenStreetMap, which
+The search and the directions each sit behind a protocol (`PharmacySearching`,
+`RouteProviding`), so another source could replace MapKit without changes to the view model
+or the UI. The web app uses OpenStreetMap, which
 is stricter about what counts as a pharmacy and has opening hours.
 
 ## Tradeoffs
@@ -118,8 +125,11 @@ is stricter about what counts as a pharmacy and has opening hours.
   look for free, at the cost of less control over the marker design.
 - **One position fix per search, not live tracking.** It is simpler and uses less battery.
   The refresh button searches again from where you are now.
-- **Straight-line distance.** Ranking by walking route would need a directions request per
-  pharmacy. The walking time is an estimate at 4.8 km/h and reads as "about".
+- **Ranked by straight-line distance.** Ranking by walking route would need a directions
+  request per pharmacy. The list's walking time is an estimate at 4.8 km/h and reads as
+  "about"; the real route is planned only for the pharmacy you open.
+- **A route preview, not navigation.** The app shows the route and its steps but does not
+  follow you along it. Apple Maps and Google Maps are one tap away for that.
 - **Swift 6 language mode.** Strict concurrency checking is on; the services and the view
   model are main-actor types and the model values are `Sendable`.
 - **No Info.plist file.** The location usage description is the build setting
@@ -133,6 +143,10 @@ is stricter about what counts as a pharmacy and has opening hours.
 - No opening hours. MapKit does not provide them.
 - Results stop at 50 km and at what the two searches return.
 - The call link does nothing in the Simulator, which has no Phone app.
+- Google Maps cannot be installed in the Simulator, so there **Open in Google Maps** always
+  opens the website. Opening the app itself is untested.
+- If a route cannot be planned, for example offline, the detail says so and the map shows
+  no line.
 - iPhone only, portrait only, English only.
 - The MapKit calls themselves are not unit tested, since they need the network. The
   filtering of their results is.
@@ -143,8 +157,10 @@ is stricter about what counts as a pharmacy and has opening hours.
 NearestPharmacy/
   NearestPharmacyApp.swift        App entry point
   Models/Pharmacy.swift           Pharmacy, RankedPharmacy and the ranking
+  Models/Route.swift              A planned route: path, steps, time and length
   Services/LocationService.swift  CLLocationManager as an observable async service
   Services/PharmacySearch.swift   The search protocol and the MapKit implementation
+  Services/RouteProvider.swift    The route protocol and the MKDirections implementation
   ViewModels/                     PharmacyFinderViewModel: the state machine
   Views/                          Map, sheet, list, detail and permission screens
 NearestPharmacyTests/             Swift Testing tests with mock services

@@ -7,6 +7,8 @@ struct PharmacyDetailView: View {
     let item: RankedPharmacy
     let viewModel: PharmacyFinderViewModel
 
+    @Environment(\.openURL) private var openURL
+
     private var pharmacy: Pharmacy { item.pharmacy }
 
     var body: some View {
@@ -36,6 +38,12 @@ struct PharmacyDetailView: View {
                     item.openInMaps()
                 } label: {
                     Label("Open in Apple Maps", systemImage: "map.fill")
+                }
+
+                Button {
+                    openInGoogleMaps()
+                } label: {
+                    Label("Open in Google Maps", systemImage: "arrow.up.right.square.fill")
                 }
 
                 if let phoneNumber = pharmacy.phoneNumber, let phoneURL = pharmacy.phoneURL {
@@ -99,6 +107,17 @@ struct PharmacyDetailView: View {
         }
     }
 
+    /// Opens the Google Maps app. Only when it is not installed, which iOS reports by
+    /// declining the app's URL, do the same directions open on the Google Maps website.
+    private func openInGoogleMaps() {
+        guard let appURL = item.googleMapsAppURL, let webURL = item.googleMapsWebURL else { return }
+        openURL(appURL) { opened in
+            if !opened {
+                openURL(webURL)
+            }
+        }
+    }
+
     private var rankText: LocalizedStringKey {
         item.rank == 1 ? "Closest to you" : "Number \(item.rank) by distance"
     }
@@ -139,6 +158,25 @@ extension RankedPharmacy {
             ? MKLaunchOptionsDirectionsModeWalking
             : MKLaunchOptionsDirectionsModeDriving
         destination.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: mode])
+    }
+}
+
+extension RankedPharmacy {
+    /// Directions in the Google Maps app, through its own URL scheme. An empty `saddr`
+    /// starts from the user's current location.
+    var googleMapsAppURL: URL? {
+        URL(string: "comgooglemaps://?saddr=&daddr=\(pharmacy.latitude),\(pharmacy.longitude)&directionsmode=\(googleMapsTravelMode)")
+    }
+
+    /// The same directions on the Google Maps website, for when the app is not installed.
+    /// Google's Maps URLs format asks for the comma between the coordinates to be encoded.
+    var googleMapsWebURL: URL? {
+        URL(string: "https://www.google.com/maps/dir/?api=1&destination=\(pharmacy.latitude)%2C\(pharmacy.longitude)&travelmode=\(googleMapsTravelMode)")
+    }
+
+    /// The same mode as the in-app route.
+    private var googleMapsTravelMode: String {
+        Route.mode(forStraightLineDistance: distance) == .walking ? "walking" : "driving"
     }
 }
 

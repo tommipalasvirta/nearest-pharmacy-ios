@@ -31,4 +31,17 @@ struct MapKitPharmacySearchTests {
 
         #expect(kept.map(\.name) == ["In range"])
     }
+
+    /// The category search and the text search usually both return the same place.
+    @Test func keepsAPlaceFoundByBothSearchesOnce() {
+        let results = [
+            listing("Found twice", metresNorth: 100),
+            listing("Found once", metresNorth: 200),
+            listing("Found twice", metresNorth: 100),
+        ]
+
+        let kept = MapKitPharmacySearch.plausible(results, within: 1_500, of: Fixture.origin)
+
+        #expect(kept.map(\.name) == ["Found twice", "Found once"])
+    }
 }

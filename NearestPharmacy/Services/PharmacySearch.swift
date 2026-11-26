@@ -13,19 +13,20 @@ protocol PharmacySearching: Sendable {
 /// Apple Maps as the data source, using two MapKit searches that cover each other's gaps:
 ///
 /// - The points-of-interest request returns everything in the pharmacy category nearest first,
-///   so it does not miss the closest one. It only reaches 2 km.
+///   so it does not miss the closest one. It only reaches 2 km, so a wider search still runs
+///   it at that reach to keep the nearest pharmacies in the result.
 /// - The text search reaches any distance, but returns at most 25 places ordered by relevance,
 ///   and in a dense city that list can leave out the pharmacy across the street.
 struct MapKitPharmacySearch: PharmacySearching {
     func pharmacies(near location: CLLocation, radius: CLLocationDistance) async throws -> [Pharmacy] {
-        async let byCategory = categorySearch(near: location, radius: radius)
+        async let byCategory = categorySearch(near: location, radius: min(radius, MKLocalPointsOfInterestRequest.maxRadius))
         async let byName = textSearch(near: location, radius: radius)
 
-        // The same place can come back from both searches; ranking removes the duplicate.
         return Self.plausible(try await byCategory + byName, within: radius, of: location)
     }
 
-    /// Keeps the results that are in range and look like real pharmacies.
+    /// Keeps the results that are in range and look like real pharmacies, each one once:
+    /// the same place usually comes back from both searches.
     ///
     /// Any business can list itself under the pharmacy category in Apple Maps, and the category
     /// contains listings that are not pharmacies. Across the cities tried during development
@@ -33,14 +34,15 @@ struct MapKitPharmacySearch: PharmacySearching {
     /// without one is dropped. MapKit also treats a search region as a hint and can return
     /// places far outside it, hence the distance check.
     static func plausible(_ pharmacies: [Pharmacy], within radius: CLLocationDistance, of location: CLLocation) -> [Pharmacy] {
-        pharmacies.filter { pharmacy in
-            pharmacy.phoneNumber != nil && pharmacy.location.distance(from: location) <= radius
+        var seen = Set<Pharmacy.ID>()
+        return pharmacies.filter { pharmacy in
+            pharmacy.phoneNumber != nil
+                && pharmacy.location.distance(from: location) <= radius
+                && seen.insert(pharmacy.id).inserted
         }
     }
 
     private func categorySearch(near location: CLLocation, radius: CLLocationDistance) async throws -> [Pharmacy] {
-        guard radius <= MKLocalPointsOfInterestRequest.maxRadius else { return [] }
-
         let request = MKLocalPointsOfInterestRequest(center: location.coordinate, radius: radius)
         request.pointOfInterestFilter = .pharmacies
         return try await run(MKLocalSearch(request: request))

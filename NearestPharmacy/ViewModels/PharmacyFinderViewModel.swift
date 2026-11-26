@@ -28,6 +28,16 @@ final class PharmacyFinderViewModel {
         case searchFailed
     }
 
+    /// The route to the pharmacy the user has opened.
+    enum RoutePhase: Equatable {
+        /// No pharmacy is open.
+        case idle
+        case loading
+        case ready(Route)
+        /// No route could be planned, or the request failed.
+        case unavailable
+    }
+
     /// Search radii in metres, tried in order until there are `enoughResults`.
     /// A city centre is answered by the first small search; a rural area still finds something.
     static let searchRadii: [CLLocationDistance] = [1_500, 5_000, 15_000, 50_000]
@@ -36,15 +46,20 @@ final class PharmacyFinderViewModel {
     private(set) var phase: Phase
     /// The position the current results are ranked from.
     private(set) var userLocation: CLLocation?
+    private(set) var routePhase: RoutePhase = .idle
 
     private let location: any LocationProviding
     private let search: any PharmacySearching
+    private let routes: any RouteProviding
+    /// The pharmacy the newest route request is for, so a slower, older one is ignored.
+    private var routeDestination: Pharmacy.ID?
     /// Identifies the newest refresh, so a slower, older one cannot overwrite its result.
     private var refreshID = 0
 
-    init(location: any LocationProviding, search: any PharmacySearching) {
+    init(location: any LocationProviding, search: any PharmacySearching, routes: any RouteProviding) {
         self.location = location
         self.search = search
+        self.routes = routes
         self.phase = Self.blockedPhase(for: location.authorization) ?? .locating
     }
 
@@ -89,6 +104,8 @@ final class PharmacyFinderViewModel {
         refreshID += 1
         let id = refreshID
         phase = .locating
+        // A route belongs to the results it was planned from.
+        clearRoute()
 
         let origin: CLLocation
         do {
@@ -112,6 +129,28 @@ final class PharmacyFinderViewModel {
             guard id == refreshID else { return }
             phase = .failed(.searchFailed)
         }
+    }
+
+    /// Plans a route from the user's position to `item`, for the map and the detail screen.
+    func loadRoute(to item: RankedPharmacy) async {
+        guard let origin = userLocation else { return }
+
+        routeDestination = item.id
+        routePhase = .loading
+        do {
+            let route = try await routes.route(from: origin, to: item.pharmacy)
+            guard routeDestination == item.id else { return }
+            routePhase = .ready(route)
+        } catch {
+            guard routeDestination == item.id else { return }
+            routePhase = .unavailable
+        }
+    }
+
+    /// Call when the user leaves a pharmacy's detail screen.
+    func clearRoute() {
+        routeDestination = nil
+        routePhase = .idle
     }
 
     /// Searches in growing circles and stops at the first one with enough pharmacies.

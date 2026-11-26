@@ -11,10 +11,10 @@ struct PharmacyList: View {
                     NavigationLink(value: nearest) {
                         NearestPharmacyCard(item: nearest)
                     }
-                    Button {
-                        nearest.openDirections()
-                    } label: {
+                    // Opening a pharmacy plans its route, so this is the same destination as the card.
+                    NavigationLink(value: nearest) {
                         Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
+                            .foregroundStyle(Color.accentColor)
                     }
                 }
             }

@@ -19,6 +19,12 @@ struct PharmacyMapView: View {
             Map(position: $camera, selection: selection) {
                 UserAnnotation()
 
+                if case .ready(let route) = viewModel.routePhase {
+                    // Named explicitly: map content does not inherit the app's accent colour.
+                    MapPolyline(coordinates: route.path.map(\.clLocationCoordinate))
+                        .stroke(Color(.accent), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+                }
+
                 ForEach(viewModel.pharmacies) { item in
                     // The monogram is the rank, so a marker and its list row carry the same number.
                     // MapKit draws it in white, so the tint stays the darker green in dark mode too.
@@ -46,11 +52,19 @@ struct PharmacyMapView: View {
             path = []
             showOverview()
         }
-        .onChange(of: path) {
+        .task(id: path.last) {
+            // Opening a pharmacy plans the route to it; going back removes the route.
             if let selected = path.last {
                 focus(on: selected)
+                await viewModel.loadRoute(to: selected)
             } else {
+                viewModel.clearRoute()
                 showOverview()
+            }
+        }
+        .onChange(of: viewModel.routePhase) {
+            if case .ready(let route) = viewModel.routePhase {
+                show(route)
             }
         }
     }
@@ -77,6 +91,15 @@ struct PharmacyMapView: View {
         }
     }
 
+    /// Frames the whole route. The line follows streets, so the user and the pharmacy
+    /// are added to keep the location dot and the marker in view as well.
+    private func show(_ route: Route) {
+        let ends = [viewModel.userLocation?.coordinate, path.last?.pharmacy.coordinate].compactMap { $0 }
+        withAnimation {
+            camera = .rect(MKMapRect(enclosing: route.path.map(\.clLocationCoordinate) + ends))
+        }
+    }
+
     private func focus(on item: RankedPharmacy) {
         withAnimation {
             camera = .region(MKCoordinateRegion(center: item.pharmacy.coordinate, latitudinalMeters: 700, longitudinalMeters: 700))
@@ -85,11 +108,17 @@ struct PharmacyMapView: View {
 }
 
 private extension MKMapRect {
-    /// The smallest rectangle containing all coordinates, with a margin so markers are not on the edge.
-    init(enclosing coordinates: [CLLocationCoordinate2D]) {
+    /// The smallest rectangle containing all coordinates, with a margin so markers are not on
+    /// the edge, and never tighter than `minimumSpan` metres so a short route is not over-zoomed.
+    init(enclosing coordinates: [CLLocationCoordinate2D], minimumSpan: CLLocationDistance = 350) {
         let rect = coordinates
             .map { MKMapRect(origin: MKMapPoint($0), size: MKMapSize(width: 0, height: 0)) }
             .reduce(MKMapRect.null) { $0.union($1) }
-        self = rect.insetBy(dx: -rect.width * 0.25, dy: -rect.height * 0.25)
+        let minimumSide = minimumSpan * MKMapPointsPerMeterAtLatitude(coordinates.first?.latitude ?? 0)
+
+        self = rect.insetBy(
+            dx: -max(rect.width * 0.25, (minimumSide - rect.width) / 2),
+            dy: -max(rect.height * 0.25, (minimumSide - rect.height) / 2)
+        )
     }
 }

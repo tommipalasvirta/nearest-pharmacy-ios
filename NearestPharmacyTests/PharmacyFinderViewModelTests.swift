@@ -6,11 +6,12 @@ import Testing
 struct PharmacyFinderViewModelTests {
     private let location = MockLocationProvider()
     private let search = MockPharmacySearch()
+    private let routes = MockRouteProvider()
     private let radii = PharmacyFinderViewModel.searchRadii
 
     /// The view model reads the permission when it is created, so set up `location` first.
     private func makeViewModel() -> PharmacyFinderViewModel {
-        PharmacyFinderViewModel(location: location, search: search)
+        PharmacyFinderViewModel(location: location, search: search, routes: routes)
     }
 
     // MARK: - Ranking
@@ -165,6 +166,64 @@ struct PharmacyFinderViewModelTests {
         #expect(viewModel.pharmacies.count == 5)
     }
 
+    // MARK: - Route to a pharmacy
+
+    /// A view model that has finished a search with five results.
+    private func makeLoadedViewModel() async -> PharmacyFinderViewModel {
+        search.handler = { _ in Fixture.pharmacies(count: 5) }
+        let viewModel = makeViewModel()
+        await viewModel.start()
+        return viewModel
+    }
+
+    @Test func plansARouteToTheOpenedPharmacy() async throws {
+        let viewModel = await makeLoadedViewModel()
+        let second = try #require(viewModel.pharmacies.dropFirst().first)
+
+        await viewModel.loadRoute(to: second)
+
+        #expect(viewModel.routePhase == .ready(Fixture.route))
+        #expect(routes.requestedDestinations == [second.id])
+    }
+
+    @Test func reportsWhenNoRouteCanBePlanned() async throws {
+        let viewModel = await makeLoadedViewModel()
+        routes.result = .failure(TestError())
+
+        await viewModel.loadRoute(to: try #require(viewModel.pharmacies.first))
+
+        #expect(viewModel.routePhase == .unavailable)
+    }
+
+    @Test func removesTheRouteWhenThePharmacyIsClosed() async throws {
+        let viewModel = await makeLoadedViewModel()
+        await viewModel.loadRoute(to: try #require(viewModel.pharmacies.first))
+
+        viewModel.clearRoute()
+
+        #expect(viewModel.routePhase == .idle)
+    }
+
+    @Test func removesTheRouteWhenSearchingAgain() async throws {
+        let viewModel = await makeLoadedViewModel()
+        await viewModel.loadRoute(to: try #require(viewModel.pharmacies.first))
+
+        await viewModel.refresh()
+
+        #expect(viewModel.routePhase == .idle)
+    }
+
+    @Test func doesNotPlanARouteBeforeTheUserIsLocated() async {
+        location.authorization = .notDetermined
+        let viewModel = makeViewModel()
+        let pharmacy = RankedPharmacy(rank: 1, pharmacy: Fixture.pharmacy("Any", metresNorth: 100), distance: 100)
+
+        await viewModel.loadRoute(to: pharmacy)
+
+        #expect(viewModel.routePhase == .idle)
+        #expect(routes.requestedDestinations.isEmpty)
+    }
+
     // MARK: - Permission
 
     @Test func waitsForTheUserBeforeAskingForPermission() async {
@@ -254,6 +313,16 @@ struct PharmacyFinderViewModelTests {
         await viewModel.start()
 
         #expect(viewModel.phase == .permissionDenied)
+    }
+}
+
+struct RouteTests {
+    @Test func plansOnFootUpToThreeKilometres() {
+        #expect(Route.mode(forStraightLineDistance: 3_000) == .walking)
+    }
+
+    @Test func plansByCarBeyondThreeKilometres() {
+        #expect(Route.mode(forStraightLineDistance: 3_001) == .driving)
     }
 }
 

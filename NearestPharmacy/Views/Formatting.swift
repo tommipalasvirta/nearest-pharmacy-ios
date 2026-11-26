@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 extension RankedPharmacy {
@@ -28,5 +29,34 @@ extension RankedPharmacy {
 
     private var walkingDuration: Duration {
         .seconds(walkingMinutes * 60)
+    }
+}
+
+extension Route {
+    /// "6 min walk · 450 m", from the planned route rather than an estimate.
+    var summaryText: String {
+        "\(travelTimeText(width: .abbreviated)) \(modeText) · \(Self.distanceText(distance))"
+    }
+
+    var spokenSummaryText: String {
+        "\(travelTimeText(width: .wide)) \(modeText), \(Self.distanceText(distance, width: .wide))"
+    }
+
+    var symbolName: String {
+        mode == .walking ? "figure.walk" : "car.fill"
+    }
+
+    static func distanceText(_ distance: CLLocationDistance, width: Measurement<UnitLength>.FormatStyle.UnitWidth = .abbreviated) -> String {
+        Measurement(value: distance, unit: UnitLength.meters).formatted(.measurement(width: width, usage: .road))
+    }
+
+    private var modeText: String {
+        mode == .walking ? "walk" : "drive"
+    }
+
+    private func travelTimeText(width: Duration.UnitsFormatStyle.UnitWidth) -> String {
+        // Rounded up, so a short route is "1 min" rather than "0 min".
+        let minutes = max(1, Int((travelTime / 60).rounded(.up)))
+        return Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: width))
     }
 }

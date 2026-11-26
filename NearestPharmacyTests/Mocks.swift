@@ -42,6 +42,18 @@ final class MockPharmacySearch: PharmacySearching {
     }
 }
 
+/// Stands in for MapKit directions. Records each destination and answers from `result`.
+@MainActor
+final class MockRouteProvider: RouteProviding {
+    var result: Result<Route, any Error> = .success(Fixture.route)
+    private(set) var requestedDestinations: [Pharmacy.ID] = []
+
+    func route(from origin: CLLocation, to destination: Pharmacy) async throws -> Route {
+        requestedDestinations.append(destination.id)
+        return try result.get()
+    }
+}
+
 struct TestError: Error {}
 
 enum Fixture {
@@ -49,6 +61,17 @@ enum Fixture {
     static var origin: CLLocation {
         CLLocation(latitude: 60.1699, longitude: 24.9384)
     }
+
+    static let route = Route(
+        mode: .walking,
+        distance: 320,
+        travelTime: 240,
+        path: [
+            Route.Coordinate(latitude: 60.1699, longitude: 24.9384),
+            Route.Coordinate(latitude: 60.1708, longitude: 24.9384),
+        ],
+        steps: [Route.Step(id: 1, instruction: "Head north", distance: 320)]
+    )
 
     /// A pharmacy `metres` due north of `origin`. The name doubles as its id.
     static func pharmacy(_ name: String, metresNorth metres: CLLocationDistance) -> Pharmacy {

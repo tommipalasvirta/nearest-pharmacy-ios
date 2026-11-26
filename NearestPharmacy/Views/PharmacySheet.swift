@@ -19,7 +19,7 @@ struct PharmacySheet: View {
                     }
                 }
                 .navigationDestination(for: RankedPharmacy.self) { item in
-                    PharmacyDetailView(item: item)
+                    PharmacyDetailView(item: item, viewModel: viewModel)
                 }
         }
     }

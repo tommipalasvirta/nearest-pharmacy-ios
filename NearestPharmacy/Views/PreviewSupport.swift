@@ -52,6 +52,29 @@ struct PreviewSearch: PharmacySearching {
     }
 }
 
+struct PreviewRoutes: RouteProviding {
+    func route(from origin: CLLocation, to destination: Pharmacy) async throws -> Route {
+        let distance = destination.location.distance(from: origin)
+        // Streets are longer than the straight line; walking pace is about 80 m per minute.
+        let length = distance * 1.3
+        return Route(
+            mode: Route.mode(forStraightLineDistance: distance),
+            distance: length,
+            travelTime: length / 80 * 60,
+            path: [
+                Route.Coordinate(latitude: origin.coordinate.latitude, longitude: origin.coordinate.longitude),
+                Route.Coordinate(latitude: origin.coordinate.latitude, longitude: destination.longitude),
+                Route.Coordinate(latitude: destination.latitude, longitude: destination.longitude),
+            ],
+            steps: [
+                Route.Step(id: 1, instruction: "Head east on Kaivokatu", distance: length * 0.6),
+                Route.Step(id: 2, instruction: "Turn left onto Mannerheimintie", distance: length * 0.4),
+                Route.Step(id: 3, instruction: "The destination is on your right", distance: 0),
+            ]
+        )
+    }
+}
+
 struct PreviewFailure: Error {}
 
 extension PharmacyFinderViewModel {
@@ -59,7 +82,7 @@ extension PharmacyFinderViewModel {
         location: PreviewLocation = PreviewLocation(),
         search: PreviewSearch = PreviewSearch()
     ) -> PharmacyFinderViewModel {
-        PharmacyFinderViewModel(location: location, search: search)
+        PharmacyFinderViewModel(location: location, search: search, routes: PreviewRoutes())
     }
 
     /// The view model for `-demoState <name>`, which puts the app in one state with sample data.

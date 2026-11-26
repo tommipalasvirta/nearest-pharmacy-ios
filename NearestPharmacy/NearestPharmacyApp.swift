@@ -18,6 +18,10 @@ struct NearestPharmacyApp: App {
             return demo
         }
         #endif
-        return PharmacyFinderViewModel(location: LocationService(), search: MapKitPharmacySearch())
+        return PharmacyFinderViewModel(
+            location: LocationService(),
+            search: MapKitPharmacySearch(),
+            routes: MapKitRouteProvider()
+        )
     }
 }

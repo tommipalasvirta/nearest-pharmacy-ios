@@ -5,27 +5,69 @@ import MapKit
 /// Finds pharmacies around a point. The view model depends on this protocol, so tests can
 /// inject a mock and the data source can be swapped without touching the UI.
 protocol PharmacySearching: Sendable {
-    /// Pharmacies within roughly `radius` metres of `location`, in any order.
+    /// Pharmacies within `radius` metres of `location`, in any order.
     /// An area with no pharmacies is an empty array, not an error.
     func pharmacies(near location: CLLocation, radius: CLLocationDistance) async throws -> [Pharmacy]
 }
 
-/// Apple Maps points of interest, filtered to the pharmacy category.
+/// Apple Maps as the data source, using two MapKit searches that cover each other's gaps:
+///
+/// - The points-of-interest request returns everything in the pharmacy category nearest first,
+///   so it does not miss the closest one. It only reaches 2 km.
+/// - The text search reaches any distance, but returns at most 25 places ordered by relevance,
+///   and in a dense city that list can leave out the pharmacy across the street.
 struct MapKitPharmacySearch: PharmacySearching {
     func pharmacies(near location: CLLocation, radius: CLLocationDistance) async throws -> [Pharmacy] {
-        let request = MKLocalPointsOfInterestRequest(
-            center: location.coordinate,
-            radius: min(radius, MKLocalPointsOfInterestRequest.maxRadius)
-        )
-        request.pointOfInterestFilter = MKPointOfInterestFilter(including: [.pharmacy])
+        async let byCategory = categorySearch(near: location, radius: radius)
+        async let byName = textSearch(near: location, radius: radius)
 
+        // The same place can come back from both searches; ranking removes the duplicate.
+        return Self.plausible(try await byCategory + byName, within: radius, of: location)
+    }
+
+    /// Keeps the results that are in range and look like real pharmacies.
+    ///
+    /// Any business can list itself under the pharmacy category in Apple Maps, and the category
+    /// contains listings that are not pharmacies. Across the cities tried during development
+    /// those almost never had a phone number, while every actual pharmacy did, so a listing
+    /// without one is dropped. MapKit also treats a search region as a hint and can return
+    /// places far outside it, hence the distance check.
+    static func plausible(_ pharmacies: [Pharmacy], within radius: CLLocationDistance, of location: CLLocation) -> [Pharmacy] {
+        pharmacies.filter { pharmacy in
+            pharmacy.phoneNumber != nil && pharmacy.location.distance(from: location) <= radius
+        }
+    }
+
+    private func categorySearch(near location: CLLocation, radius: CLLocationDistance) async throws -> [Pharmacy] {
+        guard radius <= MKLocalPointsOfInterestRequest.maxRadius else { return [] }
+
+        let request = MKLocalPointsOfInterestRequest(center: location.coordinate, radius: radius)
+        request.pointOfInterestFilter = .pharmacies
+        return try await run(MKLocalSearch(request: request))
+    }
+
+    private func textSearch(near location: CLLocation, radius: CLLocationDistance) async throws -> [Pharmacy] {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = "pharmacy"
+        request.region = MKCoordinateRegion(center: location.coordinate, latitudinalMeters: radius * 2, longitudinalMeters: radius * 2)
+        request.resultTypes = .pointOfInterest
+        request.pointOfInterestFilter = .pharmacies
+        return try await run(MKLocalSearch(request: request))
+    }
+
+    private func run(_ search: MKLocalSearch) async throws -> [Pharmacy] {
         do {
-            let response = try await MKLocalSearch(request: request).start()
-            return response.mapItems.compactMap(Pharmacy.init(mapItem:))
+            return try await search.start().mapItems.compactMap(Pharmacy.init(mapItem:))
         } catch let error as MKError where error.code == .placemarkNotFound {
             // MapKit reports "nothing in this area" as an error; for this app it is a valid answer.
             return []
         }
+    }
+}
+
+private extension MKPointOfInterestFilter {
+    static var pharmacies: MKPointOfInterestFilter {
+        MKPointOfInterestFilter(including: [.pharmacy])
     }
 }
 
